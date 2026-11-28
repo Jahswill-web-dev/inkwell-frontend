@@ -166,6 +166,7 @@ export function useRealtimeInterview(
   const generationRef = useRef(0);
   const activeRef = useRef(false);
   const mutedRef = useRef(false);
+  const inputReadyRef = useRef(false);
   const statusRef = useRef<RealtimeInterviewStatus>("idle");
   const attemptRef = useRef<(reconnecting: boolean) => void>(() => {});
   const scheduleReconnectRef = useRef<(message: string) => void>(() => {});
@@ -198,6 +199,10 @@ export function useRealtimeInterview(
     }
   }, [clearReconnectTimers]);
   const closeTransport = useCallback(() => {
+    inputReadyRef.current = false;
+    streamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = false;
+    });
     const connection = connectionRef.current;
     connectionRef.current = null;
     eventsRef.current = null;
@@ -503,10 +508,12 @@ export function useRealtimeInterview(
             return;
           }
           streamRef.current = stream;
-          stream.getAudioTracks().forEach((track) => {
-            track.enabled = !mutedRef.current;
-          });
         }
+        // Do not let an incidental hello or background speech race the initial
+        // response while WebRTC and the workflow session are still starting.
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = false;
+        });
         const connection = new RTCPeerConnection();
         connectionRef.current = connection;
         const remoteAudio = new Audio();
@@ -666,7 +673,13 @@ export function useRealtimeInterview(
             setError(null);
             // Live accepts commands after the session has started, which can
             // happen after the WebRTC data channel itself opens.
-            events.send(JSON.stringify({ type: "response.create" }));
+            if (!inputReadyRef.current) {
+              events.send(JSON.stringify({ type: "response.create" }));
+              inputReadyRef.current = true;
+              streamRef.current?.getAudioTracks().forEach((track) => {
+                track.enabled = !mutedRef.current;
+              });
+            }
             return;
           }
           const completeSpeaker =
@@ -987,7 +1000,7 @@ export function useRealtimeInterview(
     const next = !mutedRef.current;
     mutedRef.current = next;
     streamRef.current?.getAudioTracks().forEach((track) => {
-      track.enabled = !next;
+      track.enabled = inputReadyRef.current && !next;
     });
     setMuted(next);
   };

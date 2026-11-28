@@ -122,6 +122,58 @@ afterEach(() => {
 });
 
 describe("Live interview events", () => {
+  it("holds microphone input until the opening is requested, exactly once per session", async () => {
+    const microphone = { readyState: "live", enabled: true, stop: vi.fn() };
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValueOnce({
+      getTracks: () => [microphone],
+      getAudioTracks: () => [microphone],
+    } as unknown as MediaStream);
+    const { result } = renderHook(() =>
+      useRealtimeInterview("test-token", "openai_webrtc"),
+    );
+    act(() => result.current.start());
+    await waitFor(() =>
+      expect(MockPeerConnection.latest.setRemoteDescription).toHaveBeenCalled(),
+    );
+    expect(microphone.enabled).toBe(false);
+    // Mute/unmute during connection must not bypass the startup gate.
+    act(() => result.current.toggleMute());
+    act(() => result.current.toggleMute());
+    expect(microphone.enabled).toBe(false);
+    const channel = MockPeerConnection.latest.channel;
+    act(() => channel.receive({ type: "session.started" }));
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ type: "response.create" }),
+    );
+    expect(microphone.enabled).toBe(true);
+    act(() => channel.receive({ type: "session.started" }));
+    expect(channel.send).toHaveBeenCalledTimes(1);
+    act(() => result.current.stop());
+    expect(microphone.enabled).toBe(false);
+  });
+
+  it("preserves manual mute when the session becomes ready", async () => {
+    const microphone = { readyState: "live", enabled: true, stop: vi.fn() };
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValueOnce({
+      getTracks: () => [microphone],
+      getAudioTracks: () => [microphone],
+    } as unknown as MediaStream);
+    const { result } = renderHook(() =>
+      useRealtimeInterview("test-token", "openai_webrtc"),
+    );
+    act(() => result.current.start());
+    await waitFor(() =>
+      expect(MockPeerConnection.latest.setRemoteDescription).toHaveBeenCalled(),
+    );
+    act(() => result.current.toggleMute());
+    act(() =>
+      MockPeerConnection.latest.channel.receive({ type: "session.started" }),
+    );
+    expect(microphone.enabled).toBe(false);
+    act(() => result.current.toggleMute());
+    expect(microphone.enabled).toBe(true);
+  });
+
   it("observes remote audio and saves question fragments on playback quiet", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const onPlayback = vi.fn();

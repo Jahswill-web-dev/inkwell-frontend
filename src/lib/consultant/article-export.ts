@@ -6,15 +6,18 @@ import {
   IS_UNDERLINE,
 } from "lexical";
 import type { Section } from "./client";
+import { textColors } from "./text-style";
 
 type EditorNode = {
   type?: string;
   tag?: string;
   text?: string;
   format?: number;
+  style?: string;
   url?: string;
   listType?: string;
   start?: number;
+  checked?: boolean;
   children?: EditorNode[];
 };
 
@@ -38,7 +41,7 @@ function safeUrl(value: string | undefined): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:"
+    return ["https:", "http:", "mailto:"].includes(url.protocol)
       ? url.href
       : null;
   } catch {
@@ -84,6 +87,17 @@ function renderInline(node: EditorNode): Rendered {
       markdown = `<u>${markdown}</u>`;
       html = `<u>${html}</u>`;
     }
+    const colors = textColors(node.style);
+    const colorStyle = [
+      colors.color ? `color:${colors.color}` : "",
+      colors.backgroundColor
+        ? `background-color:${colors.backgroundColor}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(";");
+    if (colorStyle)
+      html = `<span style="${escapeHtml(colorStyle)}">${html}</span>`;
     return { markdown, html, plain: text };
   }
   const content = joinInline((node.children ?? []).map(renderInline));
@@ -114,13 +128,15 @@ function renderList(node: EditorNode, depth: number): Rendered {
     const nested = children
       .filter((child) => child.type === "list")
       .map((child) => renderList(child, depth + 1));
+    const checkbox =
+      node.listType === "check" ? (item.checked ? "[x] " : "[ ] ") : "";
     const marker = ordered ? `${start + index}.` : "-";
     const plainMarker = ordered ? marker : "•";
     const indent = "  ".repeat(depth);
     return {
-      markdown: `${indent}${marker} ${content.markdown}${nested.length ? `\n${nested.map((part) => part.markdown).join("\n")}` : ""}`,
-      html: `<li>${content.html}${nested.map((part) => part.html).join("")}</li>`,
-      plain: `${indent}${plainMarker} ${content.plain}${nested.length ? `\n${nested.map((part) => part.plain).join("\n")}` : ""}`,
+      markdown: `${indent}${marker} ${checkbox}${content.markdown}${nested.length ? `\n${nested.map((part) => part.markdown).join("\n")}` : ""}`,
+      html: `<li>${node.listType === "check" ? `<input type="checkbox" disabled${item.checked ? " checked" : ""}> ` : ""}${content.html}${nested.map((part) => part.html).join("")}</li>`,
+      plain: `${indent}${plainMarker} ${checkbox}${content.plain}${nested.length ? `\n${nested.map((part) => part.plain).join("\n")}` : ""}`,
     };
   });
   const tag = ordered ? "ol" : "ul";
@@ -136,7 +152,7 @@ function renderBlock(node: EditorNode): Rendered {
   if (node.type === "list") return renderList(node, 0);
   const content = joinInline((node.children ?? []).map(renderInline));
   if (node.type === "heading") {
-    const tag = /^h[2-6]$/.test(node.tag ?? "") ? node.tag! : "h2";
+    const tag = /^h[1-6]$/.test(node.tag ?? "") ? node.tag! : "h2";
     const level = Number(tag.slice(1));
     return {
       markdown: `${"#".repeat(level)} ${content.markdown}`,

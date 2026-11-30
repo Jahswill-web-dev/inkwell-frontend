@@ -762,7 +762,6 @@ test("draft proposals require explicit acceptance and export the accepted versio
     page.getByRole("heading", { name: "Interview source material" }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Review AI suggestion" }).click();
-  await page.getByRole("button", { name: "Review full article" }).click();
   const preview = page.getByRole("dialog", {
     name: "Review AI suggestion",
   });
@@ -979,15 +978,13 @@ test("draft proposals require explicit acceptance and export the accepted versio
   }
   const contentEditor = articlePreview.getByLabel("The handoff draft content");
   await contentEditor.fill("Edited in Preview.");
-  await expect(
-    page.getByRole("button", { name: "Save changes" }),
-  ).toBeEnabled();
+  await expect(page.getByRole("status")).toHaveText("Saving…");
   await page.getByRole("button", { name: "Markdown", exact: true }).click();
   await expect(markdownView).toContainText("Edited in Preview.");
   await expect(markdownView).toContainText("# Better handoffs");
   await page.getByRole("button", { name: "Article", exact: true }).click();
   await expect(contentEditor).toContainText("Edited in Preview.");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved");
   await page.reload();
   await expect(
     page.getByRole("region", { name: "Article editor" }),
@@ -1070,7 +1067,6 @@ test("rejecting an AI suggestion keeps the current draft", async ({ page }) => {
   });
   await page.goto(`/consultant/articles/${articleId}`);
   await page.getByRole("button", { name: "Review AI suggestion" }).click();
-  await page.getByRole("button", { name: "Review full article" }).click();
   await page
     .getByRole("dialog", { name: "Review AI suggestion" })
     .getByRole("button", { name: "Reject suggestion" })
@@ -1223,7 +1219,6 @@ test("comparison identifies moved sections by identity", async ({ page }) => {
   });
   await page.goto(`/consultant/articles/${articleId}`);
   await page.getByRole("button", { name: "Review AI suggestion" }).click();
-  await page.getByRole("button", { name: "Review full article" }).click();
   const dialog = page.getByRole("dialog", {
     name: "Review AI suggestion",
   });
@@ -1312,7 +1307,6 @@ test("consultant section headings are unnumbered and editable", async ({
   });
   await expect(heading).toHaveValue("Clear ownership");
   await heading.fill("A better handoff");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Draft saved.")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Saved");
   expect(sections[1].title).toBe("A better handoff");
 });

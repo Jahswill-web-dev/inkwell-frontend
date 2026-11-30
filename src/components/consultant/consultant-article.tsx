@@ -37,6 +37,8 @@ import workspaceStyles from "./consultant-article.module.css";
 import assistantStyles from "./consultant-assistant.module.css";
 import { ConsultantGeneration } from "./consultant-generation";
 import { ConsultantReview } from "./consultant-review";
+import { SelectionTools } from "./selection-tools";
+import type { LexicalEditor } from "lexical";
 function withoutHeadingNumber(title: string) {
   return title.replace(/^\s*\d+[.)]\s+/, "");
 }
@@ -59,14 +61,31 @@ function normalizeArticleHeadings(article: Article): Article {
 export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
   const router = useRouter();
   const [article, setArticle] = useState<Article | null>(null);
+  const articleRef = useRef<Article | null>(null);
+  useLayoutEffect(() => {
+    articleRef.current = article;
+  }, [article]);
   const [sections, setSections] = useState<Section[]>([]);
+  const sectionsRef = useRef(sections);
+  useLayoutEffect(() => {
+    sectionsRef.current = sections;
+  }, [sections]);
   const [articleView, setArticleView] = useState<"preview" | "markdown">(
     "preview",
   );
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const saveFlight = useRef<Promise<Article> | null>(null);
+  function markDirty() {
+    dirtyRef.current = true;
+    setDirty(true);
+    setSaveError("");
+  }
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [connectionNotice, setConnectionNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailTitle, setDetailTitle] = useState("");
@@ -79,6 +98,10 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    assistantOpenRef.current = assistantOpen;
+  }, [assistantOpen]);
   const [instruction, setInstruction] = useState("");
   const assistantInputRef = useRef<HTMLTextAreaElement>(null);
   const assistantDialogRef = useRef<HTMLElement>(null);
@@ -92,12 +115,37 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
   const previewCloseButtonRef = useRef<HTMLButtonElement>(null);
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
+  const [editors] = useState(() => new Map<string, LexicalEditor>());
+  const registerEditor = useCallback(
+    (id: string, editor: LexicalEditor) => {
+      editors.set(id, editor);
+    },
+    [editors],
+  );
+  const pendingRequest = useRef<{
+    key: string;
+    instruction: string;
+    version: string;
+  } | null>(null);
   const reload = useCallback(async () => {
     const a = normalizeArticleHeadings(
       await api<Article>(`articles/${articleId}`),
     );
     setArticle(a);
+    setConnectionNotice("");
+    if (assistantOpenRef.current && a.revisions[0]) {
+      setError("");
+      setAssistantOpen(false);
+      previewTriggerRef.current = assistantTriggerRef.current;
+      setPreview(a.revisions[0]);
+    }
     if (!dirtyRef.current) setSections(a.sections);
+    if (
+      pendingRequest.current?.key === a.job?.request_key &&
+      ["queued", "running", "succeeded"].includes(a.job?.state ?? "")
+    ) {
+      setError("");
+    }
     return a;
   }, [articleId]);
   useEffect(() => {
@@ -121,7 +169,11 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
     if (!article?.job || !["queued", "running"].includes(article.job.state))
       return;
     const timer = setInterval(() => {
-      void reload().catch((e) => setError(e.message));
+      void reload().catch(() =>
+        setConnectionNotice(
+          "Connection interrupted. Checking your AI request again…",
+        ),
+      );
     }, 2500);
     return () => clearInterval(timer);
   }, [article?.job, reload]);
@@ -303,6 +355,8 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
   }, [preview]);
 
   function openPreview(revision: Revision, trigger: HTMLButtonElement) {
+    setError("");
+    setAssistantOpen(false);
     previewTriggerRef.current = trigger;
     setPreview(revision);
   }
@@ -323,34 +377,97 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
       setBusy(false);
     }
   }
-  async function save() {
-    await api(
-      `articles/${articleId}/draft`,
-      "PUT",
-      { sections },
-      { "If-Unmodified-Since": article?.draft_updated_at ?? "" },
-    );
-    dirtyRef.current = false;
-    setDirty(false);
-    const updated = await reload();
-    setNotice("Draft saved.");
-    return updated;
-  }
+  const save = useCallback((): Promise<Article> => {
+    // Autosave and explicit saves (including AI preparation) share one queue.
+    if (saveFlight.current) return saveFlight.current;
+    setSaving(true);
+    setSaveError("");
+    const persist = async () => {
+      let updated = articleRef.current;
+      if (!updated) throw new Error("Your article is still loading.");
+      do {
+        const snapshot = sectionsRef.current;
+        await api(
+          `articles/${articleId}/draft`,
+          "PUT",
+          { sections: snapshot },
+          { "If-Unmodified-Since": updated.draft_updated_at ?? "" },
+        );
+        // Keep local edits protected until both persistence and version refresh
+        // finish. Typing during either request must never be overwritten.
+        updated = await reload();
+        articleRef.current = updated;
+        const changed =
+          JSON.stringify(sectionsRef.current) !== JSON.stringify(snapshot);
+        dirtyRef.current = changed;
+        setDirty(changed);
+      } while (dirtyRef.current);
+      return updated;
+    };
+    const flight = persist()
+      .catch((reason: unknown) => {
+        dirtyRef.current = true;
+        setDirty(true);
+        setSaveError(
+          reason instanceof Error
+            ? reason.message
+            : "We couldn’t save your changes. Try again.",
+        );
+        throw reason;
+      })
+      .finally(() => {
+        saveFlight.current = null;
+        setSaving(false);
+      });
+    saveFlight.current = flight;
+    return flight;
+  }, [articleId, reload]);
+
+  useEffect(() => {
+    if (!dirty || saving || saveError || busy || preview) return;
+    const timer = setTimeout(() => {
+      void save().catch(() => undefined);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [sections, dirty, saving, saveError, busy, preview, save]);
+
   async function requestAIChange() {
     const requestText = instruction.trim();
     if (requestText.length < 3) return;
     const current = dirty ? await save() : article;
     if (!current?.draft_updated_at) return;
-    await api(
-      `articles/${articleId}/ai-requests`,
-      "POST",
-      {
-        instruction: requestText,
-        request_key: crypto.randomUUID(),
-      },
-      { "If-Unmodified-Since": current.draft_updated_at },
-    );
-    await reload();
+    const pending =
+      pendingRequest.current?.instruction === requestText &&
+      pendingRequest.current.version === current.draft_updated_at
+        ? pendingRequest.current
+        : {
+            key: crypto.randomUUID(),
+            instruction: requestText,
+            version: current.draft_updated_at,
+          };
+    pendingRequest.current = pending;
+    let job: Article["job"];
+    try {
+      job = await api<Article["job"]>(
+        `articles/${articleId}/ai-requests`,
+        "POST",
+        {
+          instruction: requestText,
+          request_key: pending.key,
+        },
+        { "If-Unmodified-Since": current.draft_updated_at },
+      );
+    } catch (reason) {
+      // A transport failure may arrive after the job was committed. Reconcile
+      // before showing a failure or submitting a second paid generation.
+      const latest = await reload().catch(() => null);
+      if (latest?.job?.request_key !== pending.key) throw reason;
+      job = latest.job;
+    }
+    if (job) setArticle((value) => (value ? { ...value, job } : value));
+    setError("");
+    // Poll from the returned job even if a follow-up GET is temporarily unavailable.
+    await reload().catch(() => undefined);
     setNotice("Your suggestion is being prepared.");
   }
   async function start() {
@@ -500,37 +617,69 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
     >
       {sections.length > 0 && (
         <header className={workspaceStyles.toolbar} aria-label="Article tools">
-          <Link className={workspaceStyles.back} href="/consultant">
+          <Link
+            className={workspaceStyles.back}
+            href="/consultant"
+            onClick={(event) => {
+              if (
+                !dirtyRef.current ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              )
+                return;
+              event.preventDefault();
+              if (!busy)
+                void run(async () => {
+                  await save();
+                  router.push("/consultant");
+                });
+            }}
+          >
             <ArrowLeft aria-hidden="true" size={23} />
             My articles
           </Link>
           <div className={workspaceStyles.toolbarActions}>
             <div className={workspaceStyles.saveGroup}>
               <span className={workspaceStyles.saveStatus} role="status">
-                {!dirty && (
+                {!dirty && !saving && (
                   <CheckCircle aria-hidden="true" size={25} weight="light" />
                 )}
-                {dirty ? "Unsaved changes" : "Saved"}
+                {saveError
+                  ? "Not saved"
+                  : saving || dirty
+                    ? "Saving…"
+                    : "Saved"}
               </span>
-              {dirty && (
+              {saveError && (
                 <button
                   className={workspaceStyles.saveButton}
-                  disabled={busy}
-                  onClick={() => void run(save)}
+                  disabled={busy || saving}
+                  onClick={() => void save().catch(() => undefined)}
                   type="button"
                 >
-                  Save changes
+                  Retry save
                 </button>
               )}
             </div>
             {articleDetailsTrigger}
 
             <button
-              aria-controls="consultant-ai-dialog"
+              aria-controls={
+                proposal ? "consultant-review-dialog" : "consultant-ai-dialog"
+              }
               aria-haspopup="dialog"
-              aria-expanded={assistantOpen}
+              aria-expanded={assistantOpen || !!preview}
               className={`${styles.primary} ${styles.assistantTrigger}`}
-              onClick={() => setAssistantOpen((open) => !open)}
+              onClick={(event) => {
+                if (proposal) openPreview(proposal, event.currentTarget);
+                else {
+                  setError("");
+                  setAssistantOpen((open) => !open);
+                }
+              }}
               ref={assistantTriggerRef}
               type="button"
             >
@@ -732,6 +881,7 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
+      {connectionNotice && <p role="status">{connectionNotice}</p>}
       {generating && !aiJob && (
         <section
           className={`${styles.card} ${styles.generationCard}`}
@@ -817,10 +967,18 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
       )}
       {sections.length > 0 && (
         <>
+          {saveError && (
+            <p role="alert" className={styles.error}>
+              {saveError} Your changes are still in this editor. Retry saving
+              before leaving.
+            </p>
+          )}
           <p className={styles.visuallyHidden}>
-            {dirty
-              ? "You have unsaved changes. Save before leaving this page."
-              : "Your accepted draft is saved."}
+            {saveError
+              ? "Your changes are not saved. Retry saving before leaving this page."
+              : dirty
+                ? "Your changes are being saved automatically. Wait for Saved before leaving this page."
+                : "Your accepted draft is saved."}
           </p>
           <div
             className={workspaceStyles.viewSwitch}
@@ -884,11 +1042,11 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
                               : section,
                           ),
                         );
-                        dirtyRef.current = true;
-                        setDirty(true);
+                        markDirty();
                       }}
                       showSectionNumber={false}
                       appearance="editorial"
+                      onEditor={registerEditor}
                       onChange={(id, state) => {
                         setSections((current) =>
                           current.map((item) =>
@@ -897,8 +1055,7 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
                               : item,
                           ),
                         );
-                        dirtyRef.current = true;
-                        setDirty(true);
+                        markDirty();
                       }}
                     />
                   </div>
@@ -923,6 +1080,34 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
           </div>
         </>
       )}
+      <SelectionTools
+        articleId={articleId}
+        editors={editors}
+        enabled={
+          sections.length > 0 &&
+          articleView === "preview" &&
+          !assistantOpen &&
+          !preview &&
+          !busy
+        }
+        prepare={async () => (dirtyRef.current ? await save() : await reload())}
+        onApply={async (nextSections, version, commit) => {
+          const beforeSave = sectionsRef.current;
+          await api(
+            `articles/${articleId}/draft`,
+            "PUT",
+            { sections: nextSections },
+            { "If-Unmodified-Since": version },
+          );
+          const changedDuringSave =
+            JSON.stringify(sectionsRef.current) !== JSON.stringify(beforeSave);
+          commit();
+          dirtyRef.current = changedDuringSave;
+          setDirty(changedDuringSave);
+          await reload();
+          setNotice("Selected text updated.");
+        }}
+      />
       {assistantOpen && sections.length > 0 && (
         <div className={assistantStyles.backdrop} hidden={!!preview}>
           <section
@@ -1205,6 +1390,7 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
               setPreview(null);
               setAssistantOpen(false);
               setInstruction("");
+              pendingRequest.current = null;
               setNotice("Suggestion rejected. Your draft is unchanged.");
             })
           }
@@ -1223,6 +1409,7 @@ export function ConsultantArticleScreen({ articleId }: { articleId: string }) {
               setPreview(null);
               setAssistantOpen(false);
               setInstruction("");
+              pendingRequest.current = null;
               setNotice("Draft updated with the suggested rewrite.");
             })
           }

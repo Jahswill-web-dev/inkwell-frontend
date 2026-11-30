@@ -17,6 +17,7 @@ import {
   IS_UNDERLINE,
 } from "lexical";
 import type { Revision, Section } from "@/lib/consultant/client";
+import { textColors } from "@/lib/consultant/text-style";
 import {
   diffBlocks,
   phraseChange,
@@ -37,7 +38,11 @@ function safeUrl(value: string | undefined, image = false) {
     return value;
   try {
     const url = new URL(value);
-    return ["http:", "https:"].includes(url.protocol) ? url.href : undefined;
+    return ["http:", "https:", ...(image ? [] : ["mailto:"])].includes(
+      url.protocol,
+    )
+      ? url.href
+      : undefined;
   } catch {
     return undefined;
   }
@@ -52,6 +57,8 @@ function renderNode(node: ReviewNode): ReactNode {
     if (format & IS_ITALIC) content = <em>{content}</em>;
     if (format & IS_STRIKETHROUGH) content = <s>{content}</s>;
     if (format & IS_UNDERLINE) content = <u>{content}</u>;
+    if (node.style)
+      content = <span style={textColors(node.style)}>{content}</span>;
     return content;
   }
   const children = node.children?.map((child, index) => (
@@ -73,7 +80,7 @@ function renderNode(node: ReviewNode): ReactNode {
     }
     case "heading":
       return createElement(
-        /^h[2-6]$/.test(node.tag ?? "") ? node.tag! : "h2",
+        /^h[1-6]$/.test(node.tag ?? "") ? node.tag! : "h2",
         null,
         children,
       );
@@ -90,7 +97,19 @@ function renderNode(node: ReviewNode): ReactNode {
         <ul>{children}</ul>
       );
     case "listitem":
-      return <li>{children}</li>;
+      return typeof node.checked === "boolean" ? (
+        <li style={{ listStyle: "none" }}>
+          <input
+            type="checkbox"
+            disabled
+            checked={node.checked}
+            aria-label={node.checked ? "Completed task" : "Incomplete task"}
+          />{" "}
+          {children}
+        </li>
+      ) : (
+        <li>{children}</li>
+      );
     case "quote":
       return <blockquote>{children}</blockquote>;
     case "code":
@@ -206,6 +225,7 @@ export function ConsultantReview({
         className={styles.dialog}
         role="dialog"
         aria-modal="true"
+        id="consultant-review-dialog"
         aria-labelledby="consultant-review-title"
         ref={dialogRef}
       >

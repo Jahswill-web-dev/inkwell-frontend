@@ -1,6 +1,8 @@
 "use client";
 
 import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin";
+import { CheckListPlugin } from "@lexical/react/LexicalCheckListPlugin";
+import { BlockEditorPlugin } from "./block-editor-plugin";
 import { ListPlugin } from "@lexical/react/LexicalListPlugin";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -128,6 +130,16 @@ class AnchoredParagraphNode extends ParagraphNode {
   }
 }
 
+export const DRAFT_EDITOR_NODES = [
+  HeadingNode,
+  QuoteNode,
+  ListNode,
+  ListItemNode,
+  LinkNode,
+  ImageNode,
+  AnchoredParagraphNode,
+];
+
 export function insertEditorImage(
   editor: LexicalEditor,
   src: string,
@@ -205,26 +217,33 @@ export function DraftRichSection({
     namespace: `inkwell-draft-${section.id}-${readOnly ? "preview" : "editor"}`,
     editable: !readOnly,
     editorState: normalizeEditorState(section.editorState),
-    nodes: [
-      HeadingNode,
-      QuoteNode,
-      ListNode,
-      ListItemNode,
-      LinkNode,
-      ImageNode,
-      AnchoredParagraphNode,
-    ],
+    nodes: DRAFT_EDITOR_NODES,
     theme: {
       paragraph: styles.editorParagraph,
       quote: styles.editorQuote,
-      heading: { h2: styles.editorHeading, h3: styles.editorSubheading },
+      heading: {
+        h1: styles.editorLargeHeading,
+        h2: styles.editorHeading,
+        h3: styles.editorSubheading,
+      },
       list: {
         ul: styles.editorList,
         ol: styles.editorList,
         listitem: styles.editorListItem,
+        checklist: styles.editorChecklist,
+        listitemChecked: styles.editorChecked,
+        listitemUnchecked: styles.editorUnchecked,
+        nested: { listitem: styles.editorNestedListItem },
       },
       link: styles.editorLink,
-      text: { bold: styles.bold, italic: styles.italic },
+      text: {
+        code: styles.inlineCode,
+        bold: styles.bold,
+        italic: styles.italic,
+        underline: styles.underline,
+        strikethrough: styles.strikethrough,
+        underlineStrikethrough: styles.underlineStrikethrough,
+      },
     },
     onError(error: Error) {
       throw error;
@@ -285,7 +304,7 @@ export function DraftRichSection({
               }
               placeholder={
                 <span className={styles.editorPlaceholder}>
-                  Start writing this section…
+                  Type / for blocks, or start writing…
                 </span>
               }
               ErrorBoundary={({ children }) => children}
@@ -294,6 +313,8 @@ export function DraftRichSection({
               <>
                 <HistoryPlugin />
                 <ListPlugin />
+                <CheckListPlugin disableTakeFocusOnClick />
+                <BlockEditorPlugin />
                 <LinkPlugin />
                 <OnChangePlugin
                   ignoreSelectionChange

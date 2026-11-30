@@ -6,10 +6,13 @@ import {
   FileText,
   MagnifyingGlass,
   Plus,
+  Trash,
 } from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArticleDeleteDialog } from "@/components/articles/article-delete-dialog";
+import { ArticleRequestError, deleteArticle } from "@/lib/articles/client";
 import {
   consultantRequest as api,
   type Profile,
@@ -50,6 +53,37 @@ export function ConsultantDashboard() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [articleToDelete, setArticleToDelete] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function confirmDelete() {
+    if (!articleToDelete || isDeleting) return;
+    setIsDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteArticle(articleToDelete.id);
+      setArticles(
+        (current) =>
+          current?.filter((article) => article.id !== articleToDelete.id) ??
+          null,
+      );
+      setNotice(`Deleted “${articleToDelete.title}”.`);
+      setArticleToDelete(null);
+    } catch (error) {
+      setDeleteError(
+        error instanceof ArticleRequestError && error.status === 401
+          ? "Your session expired. Sign in again to delete this article."
+          : "We couldn’t delete this article. Please try again.",
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  }
   useEffect(() => {
     Promise.all([
       api<Profile>("profile"),
@@ -104,6 +138,9 @@ export function ConsultantDashboard() {
           {error}
         </p>
       )}
+      <p className={styles.visuallyHidden} role="status">
+        {notice}
+      </p>
       <section
         aria-labelledby="consultant-articles-title"
         className={styles.articleLibrary}
@@ -182,42 +219,60 @@ export function ConsultantDashboard() {
               {visibleArticles?.map((article) => {
                 const actionLabel = articleActionLabel(article.status);
                 return (
-                  <Link
-                    aria-label={`${actionLabel}: ${article.title}`}
-                    className={styles.articleRow}
-                    href={`/consultant/articles/${article.id}`}
-                    key={article.id}
-                  >
-                    <span className={styles.articleIcon} aria-hidden="true">
-                      <FileText size={25} />
-                    </span>
-                    <span className={styles.articleIdentity}>
-                      <strong>{article.title}</strong>
-                      <time dateTime={article.updated_at}>
-                        Updated{" "}
-                        {new Date(article.updated_at).toLocaleDateString(
-                          undefined,
-                          {
-                            month: "short",
-                            day: "numeric",
-                            ...(new Date(article.updated_at).getFullYear() !==
-                            new Date().getFullYear()
-                              ? { year: "numeric" as const }
-                              : {}),
-                          },
-                        )}
-                      </time>
-                    </span>
-                    <span className={styles.articleMeta}>
-                      <span className={styles.articleStatus}>
-                        {articleStatusLabel(article.status)}
+                  <div className={styles.articleListItem} key={article.id}>
+                    <Link
+                      aria-label={`${actionLabel}: ${article.title}`}
+                      className={styles.articleRow}
+                      href={`/consultant/articles/${article.id}`}
+                    >
+                      <span className={styles.articleIcon} aria-hidden="true">
+                        <FileText size={25} />
                       </span>
-                    </span>
-                    <span className={styles.articleAction}>
-                      {actionLabel}
-                      <ArrowRight aria-hidden="true" size={20} weight="bold" />
-                    </span>
-                  </Link>
+                      <span className={styles.articleIdentity}>
+                        <strong>{article.title}</strong>
+                        <time dateTime={article.updated_at}>
+                          Updated{" "}
+                          {new Date(article.updated_at).toLocaleDateString(
+                            undefined,
+                            {
+                              month: "short",
+                              day: "numeric",
+                              ...(new Date(article.updated_at).getFullYear() !==
+                              new Date().getFullYear()
+                                ? { year: "numeric" as const }
+                                : {}),
+                            },
+                          )}
+                        </time>
+                      </span>
+                      <span className={styles.articleMeta}>
+                        <span className={styles.articleStatus}>
+                          {articleStatusLabel(article.status)}
+                        </span>
+                      </span>
+                      <span className={styles.articleAction}>
+                        {actionLabel}
+                        <ArrowRight
+                          aria-hidden="true"
+                          size={20}
+                          weight="bold"
+                        />
+                      </span>
+                    </Link>
+                    <button
+                      aria-label={`Delete ${article.title}`}
+                      className={styles.articleDelete}
+                      type="button"
+                      onClick={() => {
+                        setDeleteError("");
+                        setNotice("");
+                        setArticleToDelete(article);
+                      }}
+                    >
+                      <Trash aria-hidden="true" size={17} />
+                      Delete
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -228,6 +283,15 @@ export function ConsultantDashboard() {
           </>
         )}
       </section>
+      {articleToDelete && (
+        <ArticleDeleteDialog
+          articleTitle={articleToDelete.title}
+          error={deleteError}
+          isDeleting={isDeleting}
+          onCancel={() => setArticleToDelete(null)}
+          onConfirm={() => void confirmDelete()}
+        />
+      )}
     </>
   );
 }

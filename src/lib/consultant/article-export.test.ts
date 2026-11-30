@@ -15,6 +15,30 @@ function section(title: string, children: unknown[]): Section {
   };
 }
 
+it("exports supported colors while ignoring arbitrary CSS", () => {
+  const exported = serializeConsultantArticle("Colors", [
+    section("Intro", [
+      {
+        type: "paragraph",
+        children: [
+          {
+            type: "text",
+            text: "Selected",
+            style:
+              "color: #c81745; background-color: #fff1a8; position:fixed; background-image:url(https://example.org/track)",
+          },
+        ],
+      },
+    ]),
+  ]);
+  expect(exported.html).toContain(
+    'style="color:#c81745;background-color:#fff1a8"',
+  );
+  expect(exported.html).not.toContain("position");
+  expect(exported.html).not.toContain("track");
+  expect(exported.plain).toContain("Selected");
+});
+
 it("renders one article as Markdown, rich HTML, and clean plain text", () => {
   const exported = serializeConsultantArticle("A & B", [
     section("Introduction", [
@@ -108,4 +132,39 @@ it("escapes article text and omits unsafe links from HTML", () => {
   expect(exported.html).not.toContain("javascript:");
   expect(exported.markdown).toContain("## Use \\*care\\*");
   expect(exported.markdown).toContain("Do \\[this\\] unsafe link");
+});
+
+it("preserves heading 1 and checked task state in exports", () => {
+  const exported = serializeConsultantArticle("Tasks", [
+    section("Plan", [
+      {
+        type: "heading",
+        tag: "h1",
+        children: [{ type: "text", text: "Overview" }],
+      },
+      {
+        type: "list",
+        listType: "check",
+        children: [
+          {
+            type: "listitem",
+            checked: true,
+            children: [{ type: "text", text: "Done" }],
+          },
+          {
+            type: "listitem",
+            checked: false,
+            children: [{ type: "text", text: "Next" }],
+          },
+        ],
+      },
+    ]),
+  ]);
+  expect(exported.markdown).toContain("# Overview");
+  expect(exported.markdown).toContain("- [x] Done\n- [ ] Next");
+  expect(exported.html).toContain("<h1>Overview</h1>");
+  expect(exported.html).toContain(
+    '<input type="checkbox" disabled checked> Done',
+  );
+  expect(exported.plain).toContain("[x] Done");
 });

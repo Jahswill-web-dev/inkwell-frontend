@@ -4,10 +4,12 @@ export type ReviewNode = {
   type?: string;
   text?: string;
   format?: number | string;
+  style?: string;
   tag?: string;
   url?: string;
   listType?: string;
   start?: number;
+  checked?: boolean;
   src?: string;
   altText?: string;
   children?: ReviewNode[];
@@ -29,10 +31,12 @@ function signature(node: ReviewNode): string {
     node.type,
     node.text,
     node.format,
+    node.style,
     node.tag,
     node.url,
     node.listType,
     node.start,
+    node.checked,
     node.src,
     node.altText,
     node.children?.map(signature),
@@ -105,7 +109,11 @@ export function diffBlocks(
 function plainParagraph(node: ReviewNode): string | null {
   if (!["paragraph", "anchored-paragraph"].includes(node.type ?? ""))
     return null;
-  if (!node.children?.every((child) => child.type === "text" && !child.format))
+  if (
+    !node.children?.every(
+      (child) => child.type === "text" && !child.format && !child.style,
+    )
+  )
     return null;
   return node.children.map((child) => child.text ?? "").join("");
 }

@@ -135,6 +135,7 @@ export type Article = {
     attempts: number;
     instruction?: string;
     request_kind?: "ask_ai" | "generation";
+    request_key?: string;
     clarification_question?: string | null;
     writing_suggestions?: { section: string; text: string }[];
     review_status?: "needs_attention" | "clear" | null;

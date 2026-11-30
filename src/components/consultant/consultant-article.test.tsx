@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -83,7 +84,7 @@ beforeEach(() => {
         article.title = body!.title as string;
         article.description = body!.description as string;
       }
-      if (method === "POST" && path.endsWith("/ai-requests"))
+      if (method === "POST" && path.endsWith("/ai-requests")) {
         article.job = {
           id: "ai-job",
           state: "running",
@@ -92,11 +93,16 @@ beforeEach(() => {
           request_kind: "ask_ai",
           error: null,
         };
+        return structuredClone(article.job);
+      }
       return structuredClone(article);
     },
   );
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 async function openArticle() {
   render(<ConsultantArticleScreen articleId="article" />);
@@ -130,7 +136,7 @@ it("retains unsaved edits across source switching and saves with the current ver
   fireEvent.change(screen.getByLabelText("Edit body"), {
     target: { value: "An edited argument." },
   });
-  expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+  expect(screen.getByRole("status")).toHaveTextContent("Saving…");
   fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
   expect(
     screen.getByRole("region", { name: "Article Markdown view" }),
@@ -138,7 +144,6 @@ it("retains unsaved edits across source switching and saves with the current ver
   expect(screen.queryByLabelText("Edit body")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Article" }));
   expect(screen.getByLabelText("Edit body")).toHaveValue("An edited argument.");
-  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith(
       "articles/article/draft",
@@ -157,19 +162,124 @@ it("retains unsaved edits across source switching and saves with the current ver
   ).toBe(true);
 });
 
-it("does not claim a failed save succeeded", async () => {
+it("retains edits after autosave failure and lets the writer retry", async () => {
   await openArticle();
+  vi.useFakeTimers();
   api.mockRejectedValueOnce(new Error("Please retry saving."));
   fireEvent.change(screen.getByLabelText("Edit body"), {
     target: { value: "Keep this edit." },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Please retry saving.",
-  );
-  expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(800);
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("Please retry saving.");
+  expect(screen.getByRole("status")).toHaveTextContent("Not saved");
   expect(screen.getByLabelText("Edit body")).toHaveValue("Keep this edit.");
-  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  const calls = api.mock.calls.length;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(api).toHaveBeenCalledTimes(calls);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+  });
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("debounces typing and saves the latest body without a save button", async () => {
+  await openArticle();
+  vi.useFakeTimers();
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "First edit" },
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "Latest edit" },
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(799);
+  });
+  expect(api.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(
+    0,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Save changes" }),
+  ).not.toBeInTheDocument();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(api.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(
+    1,
+  );
+  expect(article.sections[0].editor_state).toContain("Latest edit");
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+});
+
+it("queues edits made during a save and uses the refreshed version", async () => {
+  await openArticle();
+  vi.useFakeTimers();
+  const originalApi = api.getMockImplementation()!;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let writes = 0;
+  api.mockImplementation(
+    async (path: string, method?: string, body?: Record<string, unknown>) => {
+      if (method === "PUT" && path.endsWith("/draft")) {
+        writes++;
+        if (writes === 1) await pending;
+        await originalApi(path, method, body);
+        article.draft_updated_at =
+          writes === 1 ? "2026-11-26T12:01:00Z" : "2026-11-26T12:02:00Z";
+        return { saved: true };
+      }
+      return originalApi(path, method, body);
+    },
+  );
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "First snapshot" },
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(800);
+  });
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "Typed during save" },
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(writes).toBe(1);
+  expect(screen.getByRole("status")).toHaveTextContent("Saving…");
+  await act(async () => {
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(writes).toBe(2);
+  expect(api).toHaveBeenLastCalledWith("articles/article");
+  const puts = api.mock.calls.filter(([, method]) => method === "PUT");
+  expect(puts[1][3]).toEqual({ "If-Unmodified-Since": "2026-11-26T12:01:00Z" });
+  expect(article.sections[0].editor_state).toContain("Typed during save");
+  expect(screen.getByLabelText("Edit body")).toHaveValue("Typed during save");
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+});
+
+it("cancels a pending autosave when the editor unmounts", async () => {
+  await openArticle();
+  vi.useFakeTimers();
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "Pending edit" },
+  });
+  cleanup();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(api.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(
+    0,
+  );
 });
 
 it("keeps article details behind the toolbar disclosure and persists metadata edits", async () => {
@@ -340,7 +450,6 @@ it("hands a prepared suggestion to comparison and applies it only after approval
   );
   await openArticle();
   fireEvent.click(screen.getByRole("button", { name: "Review AI suggestion" }));
-  fireEvent.click(screen.getByRole("button", { name: "Review full article" }));
   expect(
     screen.queryByRole("dialog", { name: "Ask AI" }),
   ).not.toBeInTheDocument();
@@ -388,7 +497,6 @@ it("keeps a failed approval visible in the preview without changing the draft", 
   ];
   await openArticle();
   fireEvent.click(screen.getByRole("button", { name: "Review AI suggestion" }));
-  fireEvent.click(screen.getByRole("button", { name: "Review full article" }));
   api.mockRejectedValueOnce(
     new Error("This draft changed. Generate a new preview."),
   );
@@ -423,7 +531,6 @@ it("returns to the article without applying or discarding the suggestion", async
   await openArticle();
   const trigger = screen.getByRole("button", { name: "Review AI suggestion" });
   fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("button", { name: "Review full article" }));
   fireEvent.click(screen.getByRole("button", { name: "Back to article" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(article.revisions).toHaveLength(1);
@@ -431,4 +538,124 @@ it("returns to the article without applying or discarding the suggestion", async
     "A decision needs an owner.",
   );
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("discards a proposal directly from review and returns to the original draft", async () => {
+  article.revisions = [
+    {
+      id: "proposal",
+      kind: "proposal",
+      sections: [
+        { ...article.sections[0], editor_state: editorState("Proposed text") },
+      ],
+      gaps: [],
+      findings: [],
+      created_at: "2026-11-28T12:01:00Z",
+    },
+  ];
+  const originalApi = api.getMockImplementation()!;
+  api.mockImplementation(
+    async (path: string, method?: string, body?: Record<string, unknown>) => {
+      if (method === "DELETE") article.revisions = [];
+      return originalApi(path, method, body);
+    },
+  );
+  await openArticle();
+  fireEvent.click(screen.getByRole("button", { name: "Review AI suggestion" }));
+  expect(
+    screen.queryByRole("button", { name: "Review full article" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Reject suggestion" }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      "articles/article/revisions/proposal",
+      "DELETE",
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(screen.getByLabelText("Edit body")).toHaveValue(
+    "A decision needs an owner.",
+  );
+});
+
+it("reconciles a request committed before a transport error instead of displaying a false failure", async () => {
+  const originalApi = api.getMockImplementation()!;
+  api.mockImplementation(
+    async (path: string, method?: string, body?: Record<string, unknown>) => {
+      if (method === "POST" && path.endsWith("/ai-requests")) {
+        article.job = {
+          id: "queued-job",
+          state: "queued",
+          stage: "plan",
+          error: null,
+          attempts: 0,
+          request_kind: "ask_ai",
+          request_key: body!.request_key as string,
+        };
+        throw new Error("Transport interrupted");
+      }
+      return originalApi(path, method, body);
+    },
+  );
+  await openArticle();
+  fireEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clearer opening" }));
+  fireEvent.click(screen.getByRole("button", { name: "Generate preview" }));
+  await screen.findByText("Preparing your preview");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(api.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(
+    1,
+  );
+});
+
+it("preserves edits typed while the saved version is being refreshed", async () => {
+  await openArticle();
+  vi.useFakeTimers();
+  const originalApi = api.getMockImplementation()!;
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  api.mockImplementation(
+    async (path: string, method = "GET", body?: Record<string, unknown>) => {
+      if (method === "GET" && path === "articles/article" && ++reads === 1)
+        await hold;
+      return originalApi(path, method, body);
+    },
+  );
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "Saved snapshot" },
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(800);
+  });
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "Typed during refresh" },
+  });
+  await act(async () => {
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByLabelText("Edit body")).toHaveValue(
+    "Typed during refresh",
+  );
+  expect(article.sections[0].editor_state).toContain("Typed during refresh");
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+});
+
+it("flushes pending changes before returning to My articles", async () => {
+  await openArticle();
+  vi.useFakeTimers();
+  router.push.mockClear();
+  fireEvent.change(screen.getByLabelText("Edit body"), {
+    target: { value: "Save before leaving" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("link", { name: "My articles" }));
+  });
+  expect(article.sections[0].editor_state).toContain("Save before leaving");
+  expect(router.push).toHaveBeenCalledWith("/consultant");
 });

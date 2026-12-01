@@ -1,0 +1,219 @@
+# Page dependency trees
+
+## src/app/page.tsx
+- src/app/page.tsx
+  - src/components/landing/consultant-landing.tsx
+    - src/components/landing/footer.tsx
+      - src/components/landing/content.ts
+      - src/components/landing/ui-classes.ts
+    - src/components/landing/navigation.tsx
+      - src/components/landing/content.ts (shared)
+      - src/components/landing/ui-classes.ts (shared)
+    - src/components/landing/consultant-landing.module.css
+
+## src/app/signup/page.tsx
+- src/app/signup/page.tsx
+  - src/components/auth/auth-layout.tsx
+    - src/components/auth/auth-story-panel.tsx
+      - src/components/auth/auth.module.css
+    - src/components/auth/auth.module.css (shared)
+  - src/components/auth/signup-form/signup-form.tsx
+    - src/components/ui/button/button.tsx
+      - src/components/ui/button/button.module.css
+    - src/components/ui/form-field/form-field.tsx
+      - src/components/ui/form-field/form-field.module.css
+    - src/lib/auth/registration.ts
+    - src/components/auth/auth-divider/auth-divider.tsx
+      - src/components/auth/auth-divider/auth-divider.module.css
+    - src/components/auth/auth.module.css (shared)
+    - src/components/auth/google-auth-button/google-auth-button.tsx
+      - src/components/ui/button/button.tsx (shared)
+      - src/components/auth/google-auth-button/google-auth-button.module.css
+    - src/components/auth/password-field/password-field.tsx
+      - src/components/ui/form-field/form-field.tsx (shared)
+      - src/components/auth/password-field/password-field.module.css
+
+## src/app/consultant/page.tsx
+- src/app/consultant/page.tsx
+  - src/components/consultant/consultant-start.tsx
+    - src/components/articles/article-delete-dialog.tsx
+      - src/components/articles/article-delete-dialog.module.css
+    - src/lib/articles/client.ts
+      - src/lib/articles/article.ts
+      - src/lib/articles/brief.ts
+      - src/lib/articles/outline.ts
+      - src/lib/articles/draft.ts
+        - src/lib/articles/interview.ts
+      - src/lib/articles/interview.ts (shared)
+      - src/lib/agency/agency.ts
+      - src/lib/auth/refresh-client.ts
+    - src/lib/consultant/client.ts
+      - src/lib/auth/refresh-client.ts (shared)
+    - src/components/consultant/consultant.module.css
+
+## src/app/consultant/new/page.tsx
+- src/app/consultant/new/page.tsx
+  - src/components/consultant/consultant-start.tsx
+    - src/components/articles/article-delete-dialog.tsx
+      - src/components/articles/article-delete-dialog.module.css
+    - src/lib/articles/client.ts
+      - src/lib/articles/article.ts
+      - src/lib/articles/brief.ts
+      - src/lib/articles/outline.ts
+      - src/lib/articles/draft.ts
+        - src/lib/articles/interview.ts
+      - src/lib/articles/interview.ts (shared)
+      - src/lib/agency/agency.ts
+      - src/lib/auth/refresh-client.ts
+    - src/lib/consultant/client.ts
+      - src/lib/auth/refresh-client.ts (shared)
+    - src/components/consultant/consultant.module.css
+
+## src/app/consultant/interviews/[interviewId]/page.tsx
+- src/app/consultant/interviews/[interviewId]/page.tsx
+  - src/components/consultant/consultant-interview.tsx
+    - src/lib/consultant/client.ts
+      - src/lib/auth/refresh-client.ts
+    - src/lib/articles/client-interview-api.ts
+      - src/lib/articles/client-interview-session.ts
+      - src/lib/articles/client-interview-invitation.ts
+      - src/lib/articles/article.ts
+    - src/components/interview/use-realtime-interview.ts
+      - src/lib/articles/client-interview-api.ts (shared)
+      - src/lib/articles/client-interview-api.ts (shared)
+      - src/components/interview/audio-playback-observer.ts
+    - src/components/consultant/consultant.module.css
+    - src/components/consultant/consultant-interview-preparation.tsx
+      - src/components/consultant/consultant.module.css (shared)
+    - src/components/consultant/consultant-interview-live.tsx
+      - src/components/interview/use-realtime-interview.ts (shared)
+      - src/components/consultant/consultant.module.css (shared)
+    - src/components/consultant/use-consultant-conversation.ts
+      - src/lib/consultant/client.ts (shared)
+      - src/components/interview/use-realtime-interview.ts (shared)
+  - src/lib/auth/session.ts
+    - src/lib/auth/backend.ts
+    - src/lib/auth/constants.ts
+    - src/lib/auth/registration.ts
+
+## src/app/consultant/articles/[articleId]/page.tsx
+- src/app/consultant/articles/[articleId]/page.tsx
+  - src/components/consultant/consultant-article.tsx
+    - src/lib/consultant/client.ts
+      - src/lib/auth/refresh-client.ts
+    - src/lib/consultant/article-export.ts
+      - src/lib/consultant/client.ts (shared)
+      - src/lib/consultant/text-style.ts
+    - src/components/articles/draft-editor/draft-rich-section.tsx
+      - src/components/articles/draft-editor/block-editor-plugin.tsx
+        - src/components/articles/draft-editor/block-types.tsx
+          - src/components/articles/draft-editor/block-tools.module.css
+        - src/components/articles/draft-editor/block-tools.module.css (shared)
+      - src/components/articles/draft-editor/draft-editor-data.ts
+        - src/lib/articles/article.ts
+        - src/lib/articles/draft.ts
+          - src/lib/articles/interview.ts
+        - src/lib/articles/interview.ts (shared)
+      - src/components/articles/draft-editor/draft-editor.module.css
+    - src/components/consultant/consultant.module.css
+    - src/components/consultant/consultant-article.module.css
+    - src/components/consultant/consultant-assistant.module.css
+    - src/components/consultant/consultant-generation.tsx
+      - src/lib/consultant/client.ts (shared)
+      - src/components/consultant/consultant-generation.module.css
+    - src/components/consultant/consultant-review.tsx
+      - src/lib/consultant/client.ts (shared)
+      - src/lib/consultant/text-style.ts (shared)
+      - src/lib/consultant/revision-diff.ts
+        - src/lib/consultant/client.ts (shared)
+      - src/components/consultant/experience-switcher.tsx
+        - src/lib/consultant/client.ts (shared)
+        - src/components/consultant/experience-switcher.module.css
+      - src/components/consultant/consultant-review.module.css
+    - src/components/consultant/selection-tools.tsx
+      - src/components/articles/draft-editor/block-types.tsx (shared)
+      - src/lib/consultant/client.ts (shared)
+      - src/lib/consultant/editor-selection.ts
+      - src/components/consultant/selection-tools.module.css
+      - src/components/articles/draft-editor/draft-rich-section.tsx (shared)
+  - src/lib/auth/session.ts
+    - src/lib/auth/backend.ts
+    - src/lib/auth/constants.ts
+    - src/lib/auth/registration.ts
+
+## src/app/dashboard/page.tsx
+- src/app/dashboard/page.tsx
+  - src/components/dashboard/dashboard-home.tsx
+    - src/components/articles/article-delete-dialog.tsx
+      - src/components/articles/article-delete-dialog.module.css
+    - src/components/dashboard/article-pipeline.tsx
+      - src/lib/dashboard/agency-dashboard.ts
+        - src/lib/articles/article.ts
+      - src/lib/dashboard/agency-format.ts
+        - src/lib/dashboard/agency-filters.ts
+          - src/lib/dashboard/agency-dashboard.ts (shared)
+      - src/components/dashboard/mobile-article-card.tsx
+        - src/lib/dashboard/agency-dashboard.ts (shared)
+        - src/lib/dashboard/agency-format.ts (shared)
+        - src/components/dashboard/article-pipeline.module.css
+      - src/components/dashboard/article-pipeline.module.css (shared)
+    - src/components/dashboard/attention-panel.tsx
+      - src/lib/dashboard/agency-dashboard.ts (shared)
+      - src/lib/dashboard/agency-filters.ts (shared)
+      - src/components/dashboard/attention-panel.module.css
+    - src/components/dashboard/dashboard-filters.tsx
+      - src/lib/dashboard/agency-dashboard.ts (shared)
+      - src/components/dashboard/dashboard-filters.module.css
+    - src/components/dashboard/dashboard-feedback.tsx
+      - src/components/dashboard/dashboard.module.css
+    - src/components/dashboard/dashboard-header.tsx
+      - src/components/auth/use-sign-out.ts
+      - src/lib/auth/identity.ts
+        - src/lib/auth/registration.ts
+      - src/components/dashboard/dashboard.module.css (shared)
+    - src/components/dashboard/dashboard-metrics.tsx
+      - src/lib/dashboard/agency-metrics.ts
+        - src/lib/dashboard/agency-dashboard.ts (shared)
+        - src/lib/dashboard/agency-filters.ts (shared)
+      - src/components/dashboard/dashboard-metrics.module.css
+    - src/components/dashboard/mobile-nav.tsx
+      - src/components/dashboard/dashboard.module.css (shared)
+    - src/components/dashboard/sidebar/index.ts
+      - src/components/dashboard/sidebar/dashboard-sidebar.tsx
+        - src/components/dashboard/sidebar/sidebar.tsx
+          - src/components/auth/use-sign-out.ts (shared)
+          - src/components/dashboard/sidebar/sidebar.module.css
+        - src/lib/auth/identity.ts (shared)
+      - src/components/dashboard/sidebar/sidebar.tsx (shared)
+      - src/components/dashboard/sidebar/sidebar.tsx (shared)
+    - src/components/dashboard/use-dashboard-articles.ts
+      - src/lib/articles/article.ts (shared)
+      - src/lib/articles/client.ts
+        - src/lib/articles/article.ts (shared)
+        - src/lib/articles/brief.ts
+        - src/lib/articles/outline.ts
+        - src/lib/articles/draft.ts
+          - src/lib/articles/interview.ts
+        - src/lib/articles/interview.ts (shared)
+        - src/lib/agency/agency.ts
+        - src/lib/auth/refresh-client.ts
+    - src/components/dashboard/workspace-header.tsx
+      - src/components/consultant/experience-switcher.tsx
+        - src/lib/consultant/client.ts
+          - src/lib/auth/refresh-client.ts (shared)
+        - src/components/consultant/experience-switcher.module.css
+      - src/components/dashboard/dashboard.module.css (shared)
+    - src/lib/dashboard/agency-dashboard.ts (shared)
+    - src/lib/dashboard/agency-filters.ts (shared)
+    - src/lib/dashboard/agency-metrics.ts (shared)
+    - src/lib/dashboard/agency-view-model.ts
+      - src/lib/articles/article.ts (shared)
+      - src/lib/dashboard/agency-dashboard.ts (shared)
+    - src/lib/auth/identity.ts (shared)
+    - src/lib/articles/client.ts (shared)
+    - src/components/dashboard/dashboard.module.css (shared)
+  - src/lib/auth/session.ts
+    - src/lib/auth/backend.ts
+    - src/lib/auth/constants.ts
+    - src/lib/auth/registration.ts (shared)
+  - src/lib/auth/identity.ts (shared)

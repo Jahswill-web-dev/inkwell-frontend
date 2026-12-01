@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     template: "%s | Inkwell",
   },
   description:
-    "Talk through your ideas with an AI interviewer. Inkwell turns your expertise into an article draft you can review, refine, and export in your own voice.",
+    "Speak about what you know in an AI-led voice interview. Inkwell turns your spoken answers into a structured article draft you can review, refine, and export.",
   keywords: [
     "consultant article writing",
     "AI interview",
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Inkwell — Turn your expertise into articles that sound like you",
     description:
-      "Speak about what you know, then review and refine an article draft that keeps your perspective at the center.",
+      "Inkwell’s AI interviews you by voice and turns your spoken answers into an article draft you can review, refine, and share.",
     type: "website",
   },
 };

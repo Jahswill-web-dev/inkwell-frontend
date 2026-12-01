@@ -10,20 +10,30 @@ describe("consultant landing page", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: "Talk through your ideas. Turn them into articles that sound like you.",
+        name: /Talk through your ideas\.\s*Turn them into articles that sound like you\./,
       }),
     ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Start with what you know." })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "See your thinking take shape." })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Refine every word." })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Ready when you are." })).toBeVisible();
-    expect(screen.getAllByRole("link", { name: /start an article/i })[0]).toHaveAttribute(
-      "href",
-      "/signup",
+    expect(
+      screen.getByRole("heading", { name: "Bring an idea, not an outline." }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Talk it through." }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Make the draft yours." }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Before your first conversation." }),
+    ).toBeVisible();
+    expect(
+      screen.getAllByRole("link", { name: /start.*article/i })[0],
+    ).toHaveAttribute("href", "/signup");
+    expect(
+      screen.getAllByRole("link", { name: "How it works" })[0],
+    ).toHaveAttribute("href", "#how-it-works");
+    expect(screen.getByRole("main")).toHaveTextContent(
+      "Inkwell’s AI interviews you by voice",
     );
-    expect(screen.getAllByRole("link", { name: "How it works" })[0]).toHaveAttribute(
-      "href",
-      "#how-it-works",
-    );
+    expect(screen.getByRole("main")).not.toHaveTextContent(/\btyp(?:e|ing)\b/i);
   });
 });

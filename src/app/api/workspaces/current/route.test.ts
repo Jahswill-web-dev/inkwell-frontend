@@ -40,10 +40,35 @@ describe("/api/workspaces/current", () => {
     const response = await GET();
     expect(response.status).toBe(200);
     expect(getMock).toHaveBeenCalledWith("/api/v1/workspaces/current");
+    await expect(response.json()).resolves.toMatchObject({
+      name: "writer_01's workspace",
+      role: "owner",
+    });
   });
 
   it("requires a session cookie", async () => {
     cookiesMock.mockResolvedValue({ get: () => undefined });
     expect((await GET()).status).toBe(401);
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it("preserves a missing default workspace response", async () => {
+    getMock.mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 404,
+        data: {
+          error: {
+            code: "workspace_not_found",
+            message: "The default workspace was not found",
+          },
+        },
+      },
+    });
+    const response = await GET();
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "workspace_not_found" },
+    });
   });
 });

@@ -105,13 +105,7 @@ export async function POST(request: Request) {
         error.response?.data,
       );
 
-      if (
-        backendError.success &&
-        (status === 409 ||
-          status === 422 ||
-          (status === 503 &&
-            backendError.data.error.code === "consultant_disabled"))
-      ) {
+      if (backendError.success && (status === 409 || status === 422)) {
         return NextResponse.json(backendError.data, { status });
       }
     }

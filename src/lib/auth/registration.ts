@@ -6,8 +6,7 @@ export const registrationMessages = {
   password: "Use between 8 and 128 characters.",
 } as const;
 
-export const registrationSchema = z.object({
-  experience: z.enum(["marketing", "consultant"]).default("consultant"),
+export const registrationSchema = z.strictObject({
   email: z
     .string()
     .trim()
@@ -44,7 +43,6 @@ export const loginSchema = z.object({
 });
 
 export const publicUserSchema = z.object({
-  preferred_experience: z.enum(["marketing", "consultant"]).optional(),
   id: z.string().uuid(),
   email: z.string().email(),
   username: z.string(),

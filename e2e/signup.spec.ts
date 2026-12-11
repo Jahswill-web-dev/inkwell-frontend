@@ -1,5 +1,19 @@
 import { expect, test } from "@playwright/test";
 
+test.describe("server-rendered signup", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("prevents submission before the client is ready and never defaults to a GET form", async ({
+    page,
+  }) => {
+    await page.goto("/signup");
+    await expect(
+      page.getByRole("button", { name: "Create account" }),
+    ).toBeDisabled();
+    await expect(page.locator("form")).toHaveAttribute("method", "post");
+  });
+});
+
 test("renders the responsive signup experience without overflow", async ({
   page,
 }) => {
@@ -49,15 +63,17 @@ test("validates signup details and toggles password visibility", async ({
   );
 });
 
-test("registers through the same-origin endpoint and opens onboarding", async ({
+test("registers through the same-origin endpoint and opens the dashboard", async ({
   page,
 }) => {
+  await page.route("**/api/articles?**", (route) =>
+    route.fulfill({ json: { items: [], total: 0, offset: 0, limit: 20 } }),
+  );
   await page.route("**/api/auth/register", async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       email: "writer@example.com",
       username: "writer_01",
       password: "thoughtful-password",
-      experience: "consultant",
     });
     await route.fulfill({
       status: 201,
@@ -67,7 +83,6 @@ test("registers through the same-origin endpoint and opens onboarding", async ({
           id: "46a42280-6ad8-4bb6-a29c-1604adbf0c31",
           email: "writer@example.com",
           username: "writer_01",
-          preferred_experience: "consultant",
           created_at: "2026-08-11T12:00:00Z",
           updated_at: "2026-08-11T12:00:00Z",
         },
@@ -83,21 +98,21 @@ test("registers through the same-origin endpoint and opens onboarding", async ({
     .fill("thoughtful-password");
   await page.getByRole("button", { name: "Create account" }).click();
 
-  await expect(page).toHaveURL(/\/consultant\/onboarding$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
 });
 
-test("shows an unavailable message when consultant signup is disabled", async ({
+test("keeps account details when the registration service is unavailable", async ({
   page,
 }) => {
   await page.route("**/api/auth/register", async (route) => {
-    expect(route.request().postDataJSON().experience).toBe("consultant");
+    expect(route.request().postDataJSON()).not.toHaveProperty("experience");
     await route.fulfill({
-      status: 503,
+      status: 502,
       contentType: "application/json",
       body: JSON.stringify({
         error: {
-          code: "consultant_disabled",
-          message: "Consultant signup is not available yet.",
+          code: "registration_unavailable",
+          message: "Registration is temporarily unavailable",
         },
       }),
     });
@@ -109,9 +124,11 @@ test("shows an unavailable message when consultant signup is disabled", async ({
     .getByLabel("Password", { exact: true })
     .fill("thoughtful-password");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("alert")).toHaveText(
-    "Signup is temporarily unavailable. Please try again later.",
-  );
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "We couldn't create your account. Try again." }),
+  ).toHaveText("We couldn't create your account. Try again.");
   await expect(page).toHaveURL(/\/signup$/);
   await expect(page.getByLabel("Email address")).toHaveValue(
     "writer@example.com",

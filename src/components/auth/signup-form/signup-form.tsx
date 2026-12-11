@@ -3,7 +3,7 @@
 import axios from "axios";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button/button";
 import { FormField } from "@/components/ui/form-field/form-field";
 import {
@@ -28,6 +28,11 @@ const fieldMessages: Record<keyof SignupErrors, string> = {
   username: registrationMessages.username,
   password: registrationMessages.password,
 };
+
+// Keep submission disabled until React hydrates the server-rendered form.
+const subscribeToClientReadiness = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 
 function getSignupInput(form: HTMLFormElement) {
   const data = new FormData(form);
@@ -74,13 +79,6 @@ function getApiErrors(error: unknown): {
 
   const { code, details } = parsed.data.error;
 
-  if (code === "consultant_disabled") {
-    return {
-      errors: {},
-      message: "Signup is temporarily unavailable. Please try again later.",
-    };
-  }
-
   if (code === "email_already_registered") {
     return {
       errors: { email: "An account with this email already exists." },
@@ -115,6 +113,11 @@ function getApiErrors(error: unknown): {
 
 export function SignupForm() {
   const router = useRouter();
+  const isClientReady = useSyncExternalStore(
+    subscribeToClientReadiness,
+    clientReady,
+    serverReady,
+  );
   const [errors, setErrors] = useState<SignupErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -135,7 +138,7 @@ export function SignupForm() {
       await axios.post<RegistrationSuccess>("/api/auth/register", result.data, {
         headers: { "Content-Type": "application/json" },
       });
-      router.push("/consultant/onboarding");
+      router.push("/dashboard");
     } catch (error) {
       const apiErrors = getApiErrors(error);
       setErrors(apiErrors.errors);
@@ -163,7 +166,12 @@ export function SignupForm() {
 
       <AuthDivider />
 
-      <form className={styles.authForm} noValidate onSubmit={handleSubmit}>
+      <form
+        className={styles.authForm}
+        method="post"
+        noValidate
+        onSubmit={handleSubmit}
+      >
         <FormField
           id="email"
           name="email"
@@ -197,6 +205,7 @@ export function SignupForm() {
         <Button
           className={styles.submitAction}
           type="submit"
+          disabled={!isClientReady}
           fullWidth
           isLoading={isSubmitting}
           loadingLabel="Creating account..."

@@ -25,7 +25,6 @@ const backendSuccess = {
   refresh_expires_at: "2026-11-26T12:00:00Z",
   token_type: "bearer",
   user: {
-    preferred_experience: "consultant",
     id: "46a42280-6ad8-4bb6-a29c-1604adbf0c31",
     email: "writer@example.com",
     username: "writer_01",
@@ -122,7 +121,6 @@ describe("POST /api/auth/register", () => {
       headers: { "Content-Type": "application/json" },
     });
     expect(postMock).toHaveBeenCalledWith("/api/v1/auth/register", {
-      experience: "consultant",
       email: "writer@example.com",
       username: "writer_01",
       password: "thoughtful-password",
@@ -148,26 +146,32 @@ describe("POST /api/auth/register", () => {
     expect(response.headers.get("set-cookie")).toContain("Secure");
   });
 
-  it("forwards an explicit marketing experience", async () => {
-    await POST(
-      registrationRequest({
-        email: "writer@example.com",
-        username: "writer_01",
-        password: "thoughtful-password",
-        experience: "marketing",
-      }),
-    );
-    expect(postMock).toHaveBeenCalledWith(
-      "/api/v1/auth/register",
-      expect.objectContaining({ experience: "marketing" }),
-    );
-  });
+  it.each(["marketing", "consultant"])(
+    "rejects a retired %s selection before contacting the backend",
+    async (experience) => {
+      const response = await POST(
+        registrationRequest({
+          email: "writer@example.com",
+          username: "writer_01",
+          password: "thoughtful-password",
+          experience,
+        }),
+      );
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toMatchObject({
+        error: { code: "validation_error" },
+      });
+      expect(createMock).not.toHaveBeenCalled();
+      expect(response.headers.get("set-cookie")).toBeNull();
+    },
+  );
 
-  it("preserves disabled consultant signup without creating a session or retrying marketing", async () => {
+  it("sanitizes an unavailable registration service without creating a session or retrying", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const data = {
       error: {
-        code: "consultant_disabled",
-        message: "Consultant signup is not available yet.",
+        code: "service_unavailable",
+        message: "Internal service details",
       },
     };
     postMock.mockRejectedValue({
@@ -175,8 +179,13 @@ describe("POST /api/auth/register", () => {
       response: { status: 503, data },
     });
     const response = await POST(registrationRequest());
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual(data);
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: "registration_unavailable",
+        message: "Registration is temporarily unavailable",
+      },
+    });
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(postMock).toHaveBeenCalledOnce();
   });

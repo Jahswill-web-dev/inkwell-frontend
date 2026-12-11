@@ -137,7 +137,7 @@ describe("SignupForm", () => {
     expect(password).toHaveAttribute("type", "password");
   });
 
-  it("submits normalized data and opens onboarding", async () => {
+  it("submits only account details and opens the dashboard", async () => {
     render(<SignupForm />);
     await fillValidForm();
 
@@ -152,12 +152,11 @@ describe("SignupForm", () => {
           email: "writer@example.com",
           username: "writer_01",
           password: "thoughtful-password",
-          experience: "consultant",
         },
         { headers: { "Content-Type": "application/json" } },
       ),
     );
-    expect(pushMock).toHaveBeenCalledWith("/consultant/onboarding");
+    expect(pushMock).toHaveBeenCalledWith("/dashboard");
   });
 
   it("disables submission while a registration request is pending", async () => {
@@ -183,9 +182,7 @@ describe("SignupForm", () => {
     expect(postMock).toHaveBeenCalledOnce();
 
     resolveRequest({ data: { user: {} }, status: 201 });
-    await waitFor(() =>
-      expect(pushMock).toHaveBeenCalledWith("/consultant/onboarding"),
-    );
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/dashboard"));
   });
 
   it.each([
@@ -262,7 +259,7 @@ describe("SignupForm", () => {
   });
 });
 
-it("ignores a legacy marketing selection and registers a consultant", async () => {
+it("ignores legacy signup query parameters and creates a standard account", async () => {
   window.history.replaceState(
     null,
     "",
@@ -272,21 +269,23 @@ it("ignores a legacy marketing selection and registers a consultant", async () =
   await screen.findByLabelText("Email address");
   await fillValidForm();
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-  await waitFor(() =>
-    expect(pushMock).toHaveBeenCalledWith("/consultant/onboarding"),
-  );
-  expect(postMock.mock.calls[0][1].experience).toBe("consultant");
+  await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/dashboard"));
+  expect(postMock.mock.calls[0][1]).toEqual({
+    email: "writer@example.com",
+    username: "writer_01",
+    password: "thoughtful-password",
+  });
 });
 
-it("keeps signup on the form when consultant signup is disabled", async () => {
+it("keeps account details on the form when the signup service is unavailable", async () => {
   postMock.mockRejectedValue({
     isAxiosError: true,
     response: {
-      status: 503,
+      status: 502,
       data: {
         error: {
-          code: "consultant_disabled",
-          message: "Consultant signup is not available yet.",
+          code: "registration_unavailable",
+          message: "Registration is temporarily unavailable",
         },
       },
     },
@@ -295,9 +294,9 @@ it("keeps signup on the form when consultant signup is disabled", async () => {
   await fillValidForm();
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Signup is temporarily unavailable. Please try again later.",
+    "We couldn't create your account. Try again.",
   );
   expect(postMock).toHaveBeenCalledOnce();
-  expect(postMock.mock.calls[0][1].experience).toBe("consultant");
+  expect(postMock.mock.calls[0][1]).not.toHaveProperty("experience");
   expect(pushMock).not.toHaveBeenCalled();
 });

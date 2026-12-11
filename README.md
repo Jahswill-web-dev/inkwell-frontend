@@ -1,5 +1,16 @@
 # Inkwell Frontend
 
+## Frontend restructure: authentication and workspaces
+
+The pivot frontend matches the restructured backend authentication contract. Signup sends only
+`email`, `username`, and `password`; extra request fields, including `experience`, are rejected.
+Public user data contains identity and timestamps without `preferred_experience`. Successful signup
+opens `/dashboard`, and authenticated visits to `/onboarding` temporarily redirect there until website
+onboarding is implemented. Workspace requests return the default workspace without an experience
+selector. Session cookies, refresh, logout, and protected return URLs retain their existing behavior.
+The signup form uses POST and remains disabled until its client handler is ready.
+The existing dashboard and remaining legacy product screens are retained for later cleanup groups.
+
 Inkwell supports two writing experiences in one account:
 
 - **Content marketing:** manage clients and work through source collection, briefs, outlines,
@@ -181,10 +192,10 @@ npm run start
 | Route | Purpose |
 | --- | --- |
 | `/` | Product landing page |
-| `/signup` | Experience selection, followed by the existing account form |
+| `/signup` | Standard account registration; opens `/dashboard` on success |
 | `/login` | Sign in |
-| `/onboarding` | Marketing onboarding; preferred consultants redirect to consultant onboarding |
-| `/dashboard` | Marketing dashboard; preferred consultants redirect to consultant dashboard |
+| `/onboarding` | Authenticated redirect to `/dashboard` pending website onboarding |
+| `/dashboard` | Shared authenticated entry point; existing article dashboard retained temporarily |
 | `/articles/new` | Marketing article setup |
 | `/articles/[articleId]` | Article entry point; consultant articles redirect to their stored workflow |
 | `/articles/[articleId]/sources` | Marketing source collection |
@@ -200,9 +211,9 @@ npm run start
 | `/consultant/articles/[articleId]` | Generation progress, rich-text editing, proposals, transcript, and export |
 | `/consultant/settings` | Consultant profile settings |
 
-Signup keeps the experience and form step in URL parameters so Back and refresh preserve the
-selection. Registration sends the selected experience to the backend; the server remains the source
-of truth. The experience switcher persists the preference and enables a workspace when needed.
+Signup creates a standard account and opens `/dashboard`. Legacy signup URL parameters do not
+select an experience. The remaining consultant experience switcher is retained for a later cleanup
+group; registration and dashboard routing do not use it.
 Article deep links follow the article's classification, independently of the selected dashboard.
 
 ## Backend integration and API proxies
@@ -213,10 +224,10 @@ No provider key belongs in browser code or a `NEXT_PUBLIC_` variable.
 
 | Browser endpoint | Backend / behavior |
 | --- | --- |
-| `POST /api/auth/register` | `/api/v1/auth/register`; forwards optional experience and stores session cookie |
+| `POST /api/auth/register` | `/api/v1/auth/register`; forwards only account details and stores session cookies |
 | `POST /api/auth/login` | `/api/v1/auth/login`; stores session cookie |
 | `POST /api/auth/logout` | Deletes the local session cookie |
-| `/api/workspaces/current?experience=consultant` | `/api/v1/workspaces/current` with experience query |
+| `/api/workspaces/current` | `/api/v1/workspaces/current`; returns the default workspace |
 | `/api/clients/*` | Existing `/api/v1/clients/*` endpoints |
 | `/api/articles/*` | Existing `/api/v1/articles/*` endpoints, including draft/brief/outline operations |
 | `/api/interviews/[token]/*` | Existing guest interview and voice endpoints |
@@ -277,18 +288,19 @@ For full field limits, response shapes, idempotency, and errors, see the backend
 
 1. Start PostgreSQL, apply backend migrations, and run FastAPI.
 2. Configure `OPENAI_API_KEY` on the backend. Consultant drafting uses
-   `CONSULTANT_MODEL=gpt-5.6-sol`, independently of marketing generation settings.
+   `CONSULTANT_MODEL=gpt-5.6-luna`, independently of marketing generation settings.
 3. In a separate backend terminal run `uv run python -m app.workers.consultant` with the same
    database and OpenAI key. Draft generation requires this worker even when the frontend is running.
-4. Consultant signup is enabled by default. There is no separate frontend environment flag;
-   set backend `CONSULTANT_ENABLED=false` only for an intentional rollback.
-5. Set frontend `AUTH_API_URL`, start `npm run dev`, and choose Consultant on `/signup`.
+4. The retained consultant endpoints use backend `CONSULTANT_ENABLED`; standard signup is
+   independent of that flag and does not create a personal consultant workspace.
+5. Set frontend `AUTH_API_URL` and start `npm run dev`. Existing consultant accounts can still
+   open `/consultant`; `/signup` now creates a standard account and opens `/dashboard`.
 
 Live interviews require microphone permission and a WebRTC-capable browser. Use localhost during
 local development or HTTPS in deployment. The typed alternative uses the same persisted interview
 and drafting pipeline and still needs the backend OpenAI configuration.
 
-When the backend flag is disabled, new consultant signup/enablement is stopped while saved consultant
+When the backend flag is disabled, new consultant workspace enablement is stopped while saved consultant
 work remains accessible. Frontend deployment alone neither migrates the database nor starts the worker.
 
 ## Interview and editor behavior

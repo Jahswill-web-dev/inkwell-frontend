@@ -57,120 +57,55 @@ async function mockClients(page: import("@playwright/test").Page) {
   });
 }
 
-async function mockEmptyWorkspaceResources(
-  page: import("@playwright/test").Page,
-) {
-  for (const resource of ["brief", "outline", "draft"]) {
-    await page.route(
-      `**/api/articles/${article.id}/${resource}`,
-      async (route) => {
-        await route.fulfill({
-          status: 404,
-          contentType: "application/json",
-          body: JSON.stringify({
-            error: { code: "not_found", message: "Not found" },
-          }),
-        });
-      },
-    );
-  }
-}
-
-test("creates a client article and prepares its interview handoff", async ({
-  page,
-}) => {
-  await mockClients(page);
-  await page.route("**/api/articles**", async (route) => {
-    if (route.request().method() === "POST") {
-      const input = route.request().postDataJSON();
-      await route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({
-          ...article,
-          ...input,
-          workspace_id: workspaceClient.workspace_id,
-          client_id: workspaceClient.id,
-          client: { id: workspaceClient.id, name: workspaceClient.name },
-          assignee_id: article.user_id,
-          assignee: { id: article.user_id, username: "writer_01" },
-          status: "setup",
-          draft_readiness: false,
-          published_at: null,
-        }),
-      });
-    } else await route.continue();
-  });
-  await page.route(`**/api/articles/${article.id}`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        ...article,
-        workspace_id: workspaceClient.workspace_id,
-        client_id: workspaceClient.id,
-        client: { id: workspaceClient.id, name: workspaceClient.name },
-        assignee_id: article.user_id,
-        assignee: { id: article.user_id, username: "writer_01" },
-        status: "setup",
-        content_type: "thought_leadership",
-        due_date: null,
-        target_length: "standard",
-        interview_method: "client",
-        interviewee_name: "Avery Chen",
-        interview_instructions: "",
-        main_angle: "Expert insight makes B2B content more credible.",
-        key_message: "A focused interview produces stronger source material.",
-        call_to_action: "",
-        tone: "",
-        seo_keyword: "",
-        draft_readiness: false,
-        published_at: null,
-      }),
-    });
-  });
-  await mockEmptyWorkspaceResources(page);
-
-  await page.goto("/articles/new");
-  await expect(
-    page.getByRole("heading", { name: "Create a client article" }),
-  ).toBeVisible();
-  await completeEditorialSetup(page);
-  await page.getByLabel(/Client or expert name/).fill("Avery Chen");
-  await page.getByRole("button", { name: /Continue/ }).click();
-  await expect(page.getByText("Northstar Labs")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Create article & prepare interview" })
-    .click();
-  await expect(page).toHaveURL(
-    new RegExp(`/articles/${article.id}/interviews$`),
-  );
-  await expect(
-    page.getByRole("heading", { name: article.working_title }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Create a private interview link" }),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: /Edit setup/ })).toHaveAttribute(
-    "href",
-    `/articles/${article.id}/edit`,
-  );
-});
-
 test("creates an article from existing material and continues to the brief", async ({
   page,
 }) => {
   await mockClients(page);
-  await page.route("**/api/articles**", async (route) => {
+  await page.route("**/api/articles", async (route) => {
+    const input = route.request().postDataJSON();
+    expect(input.interview_method).toBe("notes");
+    expect(input.interviewee_name).toBe("");
+    expect(input.notes).toContain(article.notes);
     await route.fulfill({
       status: 201,
       contentType: "application/json",
-      body: JSON.stringify(article),
+      body: JSON.stringify({ ...article, ...input }),
     });
   });
+  await page.route(`**/api/articles/${article.id}`, (route) =>
+    route.fulfill({ json: article }),
+  );
+  await page.route(`**/api/articles/${article.id}/brief`, (route) =>
+    route.fulfill({
+      json: {
+        id: "ccbfce42-98bf-4f44-b4cf-206cc3661f11",
+        article_id: article.id,
+        summary: "A brief from source notes",
+        core_angle: "A useful angle",
+        audience_insights: [],
+        tone_and_style: "Clear",
+        key_takeaways: [],
+        evidence_gaps: [],
+        call_to_action: "Read more",
+        seo: {
+          suggested_titles: [],
+          primary_keyword: "notes",
+          secondary_keywords: [],
+          meta_description: "A source based article",
+        },
+        model_id: "test",
+        prompt_version: "test",
+        input_token_count: 10,
+        output_token_count: 20,
+        generation_duration_ms: 10,
+        is_stale: false,
+        created_at: "2026-08-12T12:00:00Z",
+        updated_at: "2026-08-12T12:00:00Z",
+      },
+    }),
+  );
   await page.goto("/articles/new");
   await completeEditorialSetup(page);
-  await page.getByRole("radio", { name: /Use existing notes/ }).check();
   await page.getByLabel(/Source notes/).fill(article.notes);
   await page.getByRole("button", { name: /Continue/ }).click();
   await page
@@ -179,4 +114,7 @@ test("creates an article from existing material and continues to the brief", asy
   await expect(page).toHaveURL(
     new RegExp(`/articles/new/brief\\?articleId=${article.id}$`),
   );
+  await expect(
+    page.getByRole("heading", { name: "Your article brief" }),
+  ).toBeVisible();
 });

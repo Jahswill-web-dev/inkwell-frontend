@@ -14,7 +14,7 @@ const complete = articleSetupSchema.parse({
   targetAudience: "B2B marketing leaders",
   mainAngle: "Expert knowledge is the missing input.",
   keyMessage: "A short interview creates a stronger draft.",
-  intervieweeName: "Avery Chen",
+  existingNotes: "Research and source notes",
 });
 
 describe("article setup", () => {
@@ -39,13 +39,14 @@ describe("article setup", () => {
     );
   });
 
-  it("chooses a compatible next route for each collection method", () => {
-    expect(nextArticlePath("article-id", "client")).toContain("/interviews");
-    expect(nextArticlePath("article-id", "self")).toContain(
-      "next=self-interview",
-    );
-    expect(nextArticlePath("article-id", "notes")).toBe(
+  it("continues to the brief using source notes", () => {
+    expect(nextArticlePath("article-id")).toBe(
       "/articles/new/brief?articleId=article-id",
     );
+    expect(toArticleInputFromSetup(complete)).toMatchObject({
+      interview_method: "notes",
+      interviewee_name: "",
+      interview_instructions: "",
+    });
   });
 });

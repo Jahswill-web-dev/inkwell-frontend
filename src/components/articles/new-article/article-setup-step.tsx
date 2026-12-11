@@ -96,19 +96,19 @@ export function ClientArticleStep({
         </div>
       ) : null}
       {!values.clientId ? (
-      <Field
-        label="New client name *"
-        error={errors.clientName}
-        hint="Use the company or brand name."
-      >
-        <input
-          aria-invalid={Boolean(errors.clientName)}
-          maxLength={120}
-          value={values.clientName}
-          onChange={(event) => update("clientName", event.target.value)}
-          placeholder="Northstar Labs"
-        />
-      </Field>
+        <Field
+          label="New client name *"
+          error={errors.clientName}
+          hint="Use the company or brand name."
+        >
+          <input
+            aria-invalid={Boolean(errors.clientName)}
+            maxLength={120}
+            value={values.clientName}
+            onChange={(event) => update("clientName", event.target.value)}
+            placeholder="Northstar Labs"
+          />
+        </Field>
       ) : null}
       <Field label="Working title or topic *" error={errors.workingTitle}>
         <input
@@ -259,94 +259,20 @@ export function EditorialDirectionStep({ values, errors, update }: StepProps) {
   );
 }
 
-const methods = [
-  {
-    value: "client" as const,
-    title: "Interview the client",
-    description:
-      "Prepare a shareable interview for a client or subject-matter expert.",
-  },
-  {
-    value: "self" as const,
-    title: "Interview me",
-    description:
-      "Answer the interview yourself and turn your expertise into source material.",
-  },
-  {
-    value: "notes" as const,
-    title: "Use existing notes",
-    description:
-      "Skip the interview and continue with research, transcripts, or notes you already have.",
-  },
-];
-
-export function InterviewSetupStep({ values, errors, update }: StepProps) {
+export function SourceNotesStep({ values, errors, update }: StepProps) {
   return (
-    <div className={styles.interviewStep}>
-      <fieldset className={styles.methods}>
-        <legend>How should Inkwell collect the expertise?</legend>
-        {methods.map((method) => (
-          <label
-            className={styles.method}
-            data-selected={values.interviewMethod === method.value}
-            key={method.value}
-          >
-            <input
-              type="radio"
-              name="interview-method"
-              checked={values.interviewMethod === method.value}
-              onChange={() => update("interviewMethod", method.value)}
-            />
-            <span>
-              <strong>{method.title}</strong>
-              <small>{method.description}</small>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-
-      {values.interviewMethod === "client" ? (
-        <Field label="Client or expert name *" error={errors.intervieweeName}>
-          <input
-            autoFocus
-            aria-invalid={Boolean(errors.intervieweeName)}
-            maxLength={120}
-            value={values.intervieweeName}
-            onChange={(event) => update("intervieweeName", event.target.value)}
-            placeholder="Avery Chen"
-          />
-        </Field>
-      ) : null}
-
-      {values.interviewMethod === "notes" ? (
-        <Field label="Source notes *" error={errors.existingNotes}>
-          <textarea
-            autoFocus
-            aria-invalid={Boolean(errors.existingNotes)}
-            maxLength={20_000}
-            rows={8}
-            value={values.existingNotes}
-            onChange={(event) => update("existingNotes", event.target.value)}
-            placeholder="Paste research, transcripts, quotes, or rough notes…"
-          />
-        </Field>
-      ) : (
-        <Field
-          label="Interview focus"
-          error={errors.interviewInstructions}
-          hint="Optional guidance for the interviewer."
-        >
-          <textarea
-            maxLength={1_000}
-            rows={5}
-            value={values.interviewInstructions}
-            onChange={(event) =>
-              update("interviewInstructions", event.target.value)
-            }
-            placeholder="Focus on the customer transformation and ask for measurable examples."
-          />
-        </Field>
-      )}
+    <div className={styles.sourceStep}>
+      <Field label="Source notes *" error={errors.existingNotes}>
+        <textarea
+          autoFocus
+          aria-invalid={Boolean(errors.existingNotes)}
+          maxLength={20_000}
+          rows={8}
+          value={values.existingNotes}
+          onChange={(event) => update("existingNotes", event.target.value)}
+          placeholder="Paste research, quotes, or rough notes…"
+        />
+      </Field>
     </div>
   );
 }

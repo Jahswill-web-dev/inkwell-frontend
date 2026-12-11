@@ -7,8 +7,7 @@ import { toAuthIdentity } from "@/lib/auth/identity";
 
 export const metadata: Metadata = {
   title: "Article workspace",
-  description:
-    "Manage article interviews, source material, and writing progress.",
+  description: "Review article source notes and continue writing.",
 };
 
 export default async function ArticlePage({

@@ -17,10 +17,6 @@ const {
   getDraftMock,
   createDraftMock,
   updateDraftMock,
-  createInterviewMock,
-  getLatestInterviewMock,
-  replaceAnswersMock,
-  generateInterviewMock,
   generateDraftSectionMock,
   generatePointsMock,
 } = vi.hoisted(() => ({
@@ -29,10 +25,6 @@ const {
   getDraftMock: vi.fn(),
   createDraftMock: vi.fn(),
   updateDraftMock: vi.fn(),
-  createInterviewMock: vi.fn(),
-  getLatestInterviewMock: vi.fn(),
-  replaceAnswersMock: vi.fn(),
-  generateInterviewMock: vi.fn(),
   generateDraftSectionMock: vi.fn(),
   generatePointsMock: vi.fn(),
 }));
@@ -46,21 +38,11 @@ vi.mock("@/lib/articles/client", async (importOriginal) => ({
   getArticleDraft: getDraftMock,
   createArticleDraft: createDraftMock,
   updateArticleDraft: updateDraftMock,
-  createSectionInterview: createInterviewMock,
-  getLatestSectionInterview: getLatestInterviewMock,
-  replaceSectionInterviewAnswers: replaceAnswersMock,
-  generateSectionInterview: generateInterviewMock,
   generateDraftSection: generateDraftSectionMock,
   generateTalkingPoints: generatePointsMock,
 }));
 
 const articleId = "be5579e3-24fd-4272-a35f-f74740c3887e";
-const guidedQuestionNames = [
-  "What is the main point you want readers to understand?",
-  "What personal experience shaped your view on this?",
-  "What example would make this idea clearer?",
-  "What should the reader do next?",
-] as const;
 const article = {
   id: articleId,
   user_id: "46a42280-6ad8-4bb6-a29c-1604adbf0c31",
@@ -86,33 +68,6 @@ function apiDraft(state = createDefaultDraft()) {
     })),
     created_at: "2026-08-18T12:00:00Z",
     updated_at: "2026-08-18T12:00:00Z",
-  };
-}
-
-function sectionInterview(
-  sectionId: string,
-  questionCount = 4,
-  overrides: Record<string, unknown> = {},
-) {
-  return {
-    id: "40000000-0000-4000-8000-000000000000",
-    draft_id: "30000000-0000-4000-8000-000000000000",
-    section_id: sectionId,
-    status: "awaiting_answers",
-    questions: guidedQuestionNames
-      .slice(0, questionCount)
-      .map((question, index) => ({
-        id: `50000000-0000-4000-8000-00000000000${index}`,
-        missing_piece: `Missing piece ${index + 1}`,
-        question,
-        answer_guidance: `Guidance ${index + 1}`,
-      })),
-    answers: [],
-    generated_blocks: null,
-    is_stale: false,
-    created_at: "2026-08-25T12:00:00Z",
-    updated_at: "2026-08-25T12:00:00Z",
-    ...overrides,
   };
 }
 
@@ -148,31 +103,6 @@ beforeEach(() => {
         { type: "numbered_list", items: ["First step", "Second step"] },
       ],
     }),
-  );
-  getLatestInterviewMock.mockImplementation((_articleId, sectionId) =>
-    Promise.resolve(sectionInterview(sectionId)),
-  );
-  createInterviewMock.mockImplementation((_articleId, sectionId) =>
-    Promise.resolve(sectionInterview(sectionId)),
-  );
-  replaceAnswersMock.mockImplementation(
-    (_articleId, sectionId, _interviewId, input) =>
-      Promise.resolve(
-        sectionInterview(sectionId, 4, { answers: input.answers }),
-      ),
-  );
-  generateInterviewMock.mockImplementation((_articleId, sectionId) =>
-    Promise.resolve(
-      sectionInterview(sectionId, 4, {
-        status: "generated",
-        generated_blocks: [
-          { type: "paragraph", text: "A generated opening." },
-          { type: "subheading", text: "A useful lesson" },
-          { type: "bulleted_list", items: ["First point", "Second point"] },
-          { type: "numbered_list", items: ["First step", "Second step"] },
-        ],
-      }),
-    ),
   );
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
@@ -219,6 +149,9 @@ describe("DraftEditor", () => {
     await screen.findByRole("complementary", { name: "Writing assistant" });
     expect(getDraftMock).toHaveBeenCalledWith(articleId);
     expect(createDraftMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("radio", { name: /interview/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("rejects a missing or invalid article ID before calling the API", async () => {
@@ -837,410 +770,6 @@ describe("DraftEditor", () => {
         `/login?next=${encodeURIComponent(`/articles/new/draft?articleId=${articleId}`)}`,
       ),
     );
-  });
-
-  it("navigates guided questions, retains answers, and completes locally", async () => {
-    const emptyDraft = createDefaultDraft();
-    emptyDraft.sections[0] = {
-      ...emptyDraft.sections[0],
-      editorState: createEditorState([""]),
-    };
-    getDraftMock.mockResolvedValueOnce(apiDraft(emptyDraft));
-    render(<DraftEditor articleId={articleId} />);
-
-    const assistant = await screen.findByRole("complementary", {
-      name: "Writing assistant",
-    });
-    await userEvent.click(
-      within(assistant).getByRole("radio", {
-        name: /Interview me about this section/,
-      }),
-    );
-    expect(
-      within(assistant).getByRole("textbox", { name: /Add a direction/ }),
-    ).toBeDisabled();
-    await userEvent.click(
-      within(assistant).getByRole("button", {
-        name: "Start writing together",
-      }),
-    );
-
-    expect(getLatestInterviewMock).toHaveBeenCalledWith(
-      articleId,
-      emptyDraft.sections[0].id,
-    );
-    expect(within(assistant).getByText("Question 1 of 4")).toBeVisible();
-    expect(
-      within(assistant).getByRole("button", { name: "Previous question" }),
-    ).toBeDisabled();
-    expect(
-      within(assistant).getByRole("button", { name: "Next question" }),
-    ).toBeEnabled();
-    expect(
-      within(assistant).getByRole("progressbar", {
-        name: "Question 1 progress",
-      }),
-    ).toHaveAttribute("aria-valuenow", "1");
-
-    const firstAnswer = within(assistant).getByRole("textbox", {
-      name: guidedQuestionNames[0],
-    });
-    await userEvent.type(firstAnswer, "Readers should focus on fundamentals.");
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Next question" }),
-    );
-    expect(replaceAnswersMock).toHaveBeenCalledWith(
-      articleId,
-      emptyDraft.sections[0].id,
-      "40000000-0000-4000-8000-000000000000",
-      expect.objectContaining({
-        answers: expect.arrayContaining([
-          expect.objectContaining({
-            answer: "Readers should focus on fundamentals.",
-          }),
-        ]),
-      }),
-    );
-    expect(within(assistant).getByText("Question 2 of 4")).toBeVisible();
-    await userEvent.type(
-      within(assistant).getByRole("textbox", {
-        name: guidedQuestionNames[1],
-      }),
-      "Building projects changed my view.",
-    );
-
-    await userEvent.click(
-      screen.getByRole("button", {
-        name: "Go to The messy nature of great ideas",
-      }),
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Go to Introduction" }),
-    );
-    expect(within(assistant).getByText("Question 2 of 4")).toBeVisible();
-
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Previous question" }),
-    );
-    expect(
-      within(assistant).getByRole("textbox", {
-        name: guidedQuestionNames[0],
-      }),
-    ).toHaveValue("Readers should focus on fundamentals.");
-
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Next question" }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Skip" }),
-    );
-    expect(within(assistant).getByText("Question 3 of 4")).toBeVisible();
-    expect(
-      within(assistant).getByRole("button", { name: "Next question" }),
-    ).toBeEnabled();
-
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Continue" }),
-    );
-    expect(within(assistant).getByText("Question 4 of 4")).toBeVisible();
-    expect(
-      within(assistant).getByRole("button", { name: "Next question" }),
-    ).toBeDisabled();
-
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Continue" }),
-    );
-    expect(within(assistant).getByText("Your answers are ready")).toBeVisible();
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Back to questions" }),
-    );
-    expect(within(assistant).getByText("Question 4 of 4")).toBeVisible();
-  }, 15_000);
-
-  it("serializes answer saves so newer edits cannot be overwritten", async () => {
-    const emptyDraft = createDefaultDraft();
-    emptyDraft.sections[0] = {
-      ...emptyDraft.sections[0],
-      editorState: createEditorState([""]),
-    };
-    getDraftMock.mockResolvedValueOnce(apiDraft(emptyDraft));
-    let resolveFirstSave!: (value: ReturnType<typeof sectionInterview>) => void;
-    replaceAnswersMock
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveFirstSave = resolve;
-        }),
-      )
-      .mockImplementation((_articleId, sectionId, _interviewId, input) =>
-        Promise.resolve(
-          sectionInterview(sectionId, 4, { answers: input.answers }),
-        ),
-      );
-    render(<DraftEditor articleId={articleId} />);
-
-    const assistant = await screen.findByRole("complementary", {
-      name: "Writing assistant",
-    });
-    await userEvent.click(
-      within(assistant).getByRole("radio", {
-        name: /Interview me about this section/,
-      }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", {
-        name: "Start writing together",
-      }),
-    );
-    const answer = within(assistant).getByRole("textbox", {
-      name: guidedQuestionNames[0],
-    });
-    await userEvent.type(answer, "First");
-    await userEvent.tab();
-    await waitFor(() => expect(replaceAnswersMock).toHaveBeenCalledTimes(1));
-
-    await userEvent.click(answer);
-    await userEvent.type(answer, " second");
-    await userEvent.tab();
-    expect(replaceAnswersMock).toHaveBeenCalledTimes(1);
-
-    const firstAnswers = replaceAnswersMock.mock.calls[0][3].answers;
-    resolveFirstSave(
-      sectionInterview(emptyDraft.sections[0].id, 4, {
-        answers: firstAnswers,
-      }),
-    );
-    await waitFor(() => expect(replaceAnswersMock).toHaveBeenCalledTimes(2));
-    expect(replaceAnswersMock.mock.calls[1][3].answers[0].answer).toBe(
-      "First second",
-    );
-  }, 10_000);
-
-  it("uses a two-question backend response for navigation bounds", async () => {
-    const emptyDraft = createDefaultDraft();
-    emptyDraft.sections[0] = {
-      ...emptyDraft.sections[0],
-      editorState: createEditorState([""]),
-    };
-    getDraftMock.mockResolvedValueOnce(apiDraft(emptyDraft));
-    getLatestInterviewMock.mockResolvedValueOnce(
-      sectionInterview(emptyDraft.sections[0].id, 2),
-    );
-    render(<DraftEditor articleId={articleId} />);
-
-    const assistant = await screen.findByRole("complementary", {
-      name: "Writing assistant",
-    });
-    await userEvent.click(
-      within(assistant).getByRole("radio", {
-        name: /Interview me about this section/,
-      }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", {
-        name: "Start writing together",
-      }),
-    );
-
-    expect(within(assistant).getByText("Question 1 of 2")).toBeVisible();
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Next question" }),
-    );
-    expect(within(assistant).getByText("Question 2 of 2")).toBeVisible();
-    expect(
-      within(assistant).getByRole("button", { name: "Next question" }),
-    ).toBeDisabled();
-  });
-
-  it("creates an interview when the section has no latest interview", async () => {
-    const emptyDraft = createDefaultDraft();
-    emptyDraft.sections[0] = {
-      ...emptyDraft.sections[0],
-      editorState: createEditorState([""]),
-    };
-    getDraftMock.mockResolvedValueOnce(apiDraft(emptyDraft));
-    getLatestInterviewMock.mockRejectedValueOnce(
-      new ArticleRequestError(
-        404,
-        "section_interview_not_found",
-        "No interview exists.",
-      ),
-    );
-    render(<DraftEditor articleId={articleId} />);
-
-    const assistant = await screen.findByRole("complementary", {
-      name: "Writing assistant",
-    });
-    await userEvent.click(
-      within(assistant).getByRole("radio", {
-        name: /Interview me about this section/,
-      }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", {
-        name: "Start writing together",
-      }),
-    );
-
-    expect(await within(assistant).findByText("Question 1 of 4")).toBeVisible();
-    expect(createInterviewMock).toHaveBeenCalledWith(
-      articleId,
-      emptyDraft.sections[0].id,
-    );
-  });
-
-  it("blocks stale and unanswered interviews from generating", async () => {
-    const emptyDraft = createDefaultDraft();
-    emptyDraft.sections[0] = {
-      ...emptyDraft.sections[0],
-      editorState: createEditorState([""]),
-    };
-    getDraftMock.mockResolvedValueOnce(apiDraft(emptyDraft));
-    getLatestInterviewMock.mockResolvedValueOnce(
-      sectionInterview(emptyDraft.sections[0].id, 2, { is_stale: true }),
-    );
-    render(<DraftEditor articleId={articleId} />);
-
-    const assistant = await screen.findByRole("complementary", {
-      name: "Writing assistant",
-    });
-    await userEvent.click(
-      within(assistant).getByRole("radio", {
-        name: /Interview me about this section/,
-      }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", {
-        name: "Start writing together",
-      }),
-    );
-    expect(
-      await within(assistant).findByText(/older article context/),
-    ).toBeVisible();
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Skip" }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Continue" }),
-    );
-
-    expect(
-      within(assistant).getByRole("button", { name: "Generate proposal" }),
-    ).toBeDisabled();
-    expect(
-      within(assistant).getByRole("button", { name: "Start new interview" }),
-    ).toBeEnabled();
-    expect(generateInterviewMock).not.toHaveBeenCalled();
-  });
-
-  it("generates, reviews, and explicitly saves an interview proposal", async () => {
-    const emptyDraft = createDefaultDraft();
-    emptyDraft.sections[0] = {
-      ...emptyDraft.sections[0],
-      editorState: createEditorState([""]),
-    };
-    getDraftMock.mockResolvedValueOnce(apiDraft(emptyDraft));
-    render(<DraftEditor articleId={articleId} />);
-
-    const assistant = await screen.findByRole("complementary", {
-      name: "Writing assistant",
-    });
-    await userEvent.click(
-      within(assistant).getByRole("radio", {
-        name: /Interview me about this section/,
-      }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", {
-        name: "Start writing together",
-      }),
-    );
-    await userEvent.type(
-      within(assistant).getByRole("textbox", {
-        name: guidedQuestionNames[0],
-      }),
-      "A substantive answer",
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Continue" }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Skip" }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Skip" }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Continue" }),
-    );
-
-    updateDraftMock.mockClear();
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Generate proposal" }),
-    );
-    expect(
-      await within(assistant).findByText("Section proposal ready"),
-    ).toBeVisible();
-    expect(within(assistant).getByText("A generated opening.")).toBeVisible();
-    expect(generateInterviewMock).toHaveBeenCalled();
-    expect(updateDraftMock).not.toHaveBeenCalled();
-
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Replace section" }),
-    );
-    await waitFor(() => expect(updateDraftMock).toHaveBeenCalled());
-    const patch = updateDraftMock.mock.calls.at(-1)?.[1];
-    expect(patch.sections[0].editor_state).toContain('"type":"heading"');
-    expect(patch.sections[0].editor_state).toContain('"listType":"number"');
-    expect(
-      screen.getByRole("textbox", { name: "Introduction draft content" }),
-    ).toHaveTextContent("A generated opening.");
-  }, 15_000);
-
-  it("keeps a restored proposal available when draft replacement fails", async () => {
-    const emptyDraft = createDefaultDraft();
-    emptyDraft.sections[0] = {
-      ...emptyDraft.sections[0],
-      editorState: createEditorState([""]),
-    };
-    getDraftMock.mockResolvedValueOnce(apiDraft(emptyDraft));
-    getLatestInterviewMock.mockResolvedValueOnce(
-      sectionInterview(emptyDraft.sections[0].id, 2, {
-        status: "generated",
-        generated_blocks: [{ type: "paragraph", text: "A restored proposal." }],
-      }),
-    );
-    updateDraftMock.mockRejectedValueOnce(
-      new ArticleRequestError(503, "draft_unavailable", "Save unavailable."),
-    );
-    render(<DraftEditor articleId={articleId} />);
-
-    const assistant = await screen.findByRole("complementary", {
-      name: "Writing assistant",
-    });
-    await userEvent.click(
-      within(assistant).getByRole("radio", {
-        name: /Interview me about this section/,
-      }),
-    );
-    await userEvent.click(
-      within(assistant).getByRole("button", {
-        name: "Start writing together",
-      }),
-    );
-    expect(
-      await within(assistant).findByText("A restored proposal."),
-    ).toBeVisible();
-    await userEvent.click(
-      within(assistant).getByRole("button", { name: "Replace section" }),
-    );
-
-    expect(await within(assistant).findByRole("alert")).toHaveTextContent(
-      "Save unavailable",
-    );
-    expect(within(assistant).getByText("A restored proposal.")).toBeVisible();
-    expect(
-      screen.getByRole("textbox", { name: "Introduction draft content" }),
-    ).not.toHaveTextContent("A restored proposal.");
   });
 
   it("saves dirty section context before requesting talking points", async () => {

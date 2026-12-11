@@ -5,7 +5,7 @@ import {
   ArticleRequestError,
   generateDraftSection,
 } from "@/lib/articles/client";
-import type { SectionContentBlock } from "@/lib/articles/interview";
+import type { SectionContentBlock } from "@/lib/articles/content-block";
 
 export type SectionDraftGenerationPhase =
   "idle" | "generating" | "ready" | "applying" | "error";

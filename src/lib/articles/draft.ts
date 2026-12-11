@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sectionContentBlockSchema } from "./interview";
+import { sectionContentBlockSchema } from "./content-block";
 
 const requiredText = z.string().trim().min(1, "This field is required.");
 

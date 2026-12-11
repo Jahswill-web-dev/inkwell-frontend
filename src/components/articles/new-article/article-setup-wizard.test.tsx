@@ -93,20 +93,22 @@ describe("ArticleSetupWizard", () => {
     render(<ArticleSetupWizard identity={DEFAULT_AUTH_IDENTITY} />);
     await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
     expect(await screen.findByText("Client is required.")).toBeVisible();
-    expect(screen.queryByText("Main angle is required.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Main angle is required."),
+    ).not.toBeInTheDocument();
   });
 
   it("creates a reusable client and persists the complete article setup", async () => {
     render(<ArticleSetupWizard identity={DEFAULT_AUTH_IDENTITY} />);
     await completeFirstTwoSteps();
-    fireEvent.change(screen.getByLabelText(/Client or expert name/), {
-      target: { value: "Avery Chen" },
+    fireEvent.change(screen.getByLabelText(/Source notes/), {
+      target: { value: "Useful source notes" },
     });
     await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
     expect(screen.getByText("Northstar Labs")).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", {
-        name: "Create article & prepare interview",
+        name: "Create article & build brief",
       }),
     );
 
@@ -120,35 +122,41 @@ describe("ArticleSetupWizard", () => {
       content_type: "blog_post",
       due_date: "2026-10-01",
       target_length: "standard",
-      interview_method: "client",
-      interviewee_name: "Avery Chen",
+      interview_method: "notes",
+      interviewee_name: "",
       main_angle: "Expert knowledge makes content credible.",
       key_message: "A focused interview creates stronger source material.",
     });
     expect(createMock.mock.calls[0][0].notes).toContain(
       "Client: Northstar Labs",
     );
-    expect(sessionStorage.getItem(`inkwell:article-setup:${article.id}`)).toBeNull();
-    expect(pushMock).toHaveBeenCalledWith(`/articles/${article.id}/interviews`);
+    expect(
+      sessionStorage.getItem(`inkwell:article-setup:${article.id}`),
+    ).toBeNull();
+    expect(pushMock).toHaveBeenCalledWith(
+      `/articles/new/brief?articleId=${article.id}`,
+    );
   });
 
   it("loads and selects an existing workspace client", async () => {
     listClientsMock.mockResolvedValue([client]);
     render(<ArticleSetupWizard identity={DEFAULT_AUTH_IDENTITY} />);
     await waitFor(() =>
-      expect(screen.getByRole("option", { name: "Northstar Labs" })).toBeVisible(),
+      expect(
+        screen.getByRole("option", { name: "Northstar Labs" }),
+      ).toBeVisible(),
     );
-    await userEvent.selectOptions(screen.getByLabelText(/Client \*/), client.id);
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Client \*/),
+      client.id,
+    );
     expect(screen.queryByLabelText(/New client name/)).not.toBeInTheDocument();
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  it("requires source material when the writer skips interviews", async () => {
+  it("requires source material before creating an article", async () => {
     render(<ArticleSetupWizard identity={DEFAULT_AUTH_IDENTITY} />);
     await completeFirstTwoSteps();
-    await userEvent.click(
-      screen.getByRole("radio", { name: /Use existing notes/ }),
-    );
     await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
     expect(
       await screen.findByText("Add the source notes you want Inkwell to use."),

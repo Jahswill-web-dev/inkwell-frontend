@@ -198,12 +198,8 @@ npm run start
 | `/dashboard` | Shared authenticated entry point; existing article dashboard retained temporarily |
 | `/articles/new` | Marketing article setup |
 | `/articles/[articleId]` | Article entry point; consultant articles redirect to their stored workflow |
-| `/articles/[articleId]/sources` | Marketing source collection |
-| `/articles/[articleId]/interviews` | Marketing interview management |
-| `/articles/[articleId]/writer-interview` | Marketing writer interview |
 | `/articles/[articleId]/edit` | Existing article editor |
 | `/articles/new/brief`, `/outline`, `/draft`, `/review`, `/export` | Existing marketing wizard pages; each suffix follows `/articles/new` |
-| `/interview/[token]` | Invited client interview using a guest token |
 | `/consultant` | Personal article dashboard |
 | `/consultant/onboarding` | Display name, specialty, and typical audience |
 | `/consultant/new` | Working title, description, optional reader/takeaway/length |
@@ -215,6 +211,16 @@ Signup creates a standard account and opens `/dashboard`. Legacy signup URL para
 select an experience. The remaining consultant experience switcher is retained for a later cleanup
 group; registration and dashboard routing do not use it.
 Article deep links follow the article's classification, independently of the selected dashboard.
+
+Standalone guest, writer, and section interviews have been retired along with invitation and
+transcript-note proxies. Article creation now collects source notes and opens the brief builder.
+Existing article notes, briefs, outlines, drafts, rich-text editing, direct section generation,
+talking points, review, and exports remain available. Historical interview fields on backend
+article responses remain readable; the frontend does not fetch retired interview endpoints.
+Browser-stored interview data is left untouched, but is no longer loaded by the writing pipeline.
+
+The consultant module is retained for later extraction. Its live transport requires an injected
+session adapter and shares only voice contracts and playback helpers; it has no guest API fallback.
 
 ## Backend integration and API proxies
 
@@ -230,7 +236,6 @@ No provider key belongs in browser code or a `NEXT_PUBLIC_` variable.
 | `/api/workspaces/current` | `/api/v1/workspaces/current`; returns the default workspace |
 | `/api/clients/*` | Existing `/api/v1/clients/*` endpoints |
 | `/api/articles/*` | Existing `/api/v1/articles/*` endpoints, including draft/brief/outline operations |
-| `/api/interviews/[token]/*` | Existing guest interview and voice endpoints |
 | `/api/consultant/*` | Same suffix under `/api/v1/consultant/*`; supports GET, POST, and PUT |
 | `POST /api/waitlist` | Configured waitlist service with server-only credentials |
 

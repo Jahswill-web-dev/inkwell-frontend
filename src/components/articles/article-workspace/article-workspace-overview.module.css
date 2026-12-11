@@ -46,80 +46,8 @@
   color: #63718a;
   font-size: 0.75rem;
 }
-
-.progressTrack {
-  height: 6px;
-  overflow: hidden;
-  margin-top: 18px;
-  border-radius: 99px;
-  background: #e8e5df;
-}
-
-.progressTrack span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-ink-crimson);
-}
-
-.readinessList,
-.participants {
-  display: grid;
-  gap: 0;
-  margin: 17px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.readinessList li {
-  display: grid;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 0;
-  border-top: 1px solid #ece8e2;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-
-.readinessList li > svg {
-  color: #8a93a4;
-}
-
-.readinessList li[data-state="complete"] > svg {
-  color: #43805c;
-}
-
-.readinessList li[data-state="in_progress"] > svg {
-  color: var(--color-ink-crimson);
-}
-
-.readinessList li[data-state="needs_attention"] > svg,
-.readinessList li[data-state="needs_attention"] > small {
-  color: #a05a18;
-}
-
-.readinessList div,
-.participants div {
-  display: grid;
-  gap: 3px;
-}
-
-.readinessList strong,
-.participants strong,
 .sourceItem strong {
   font-size: 0.85rem;
-}
-
-.readinessList div span {
-  color: #66738b;
-  font-size: 0.77rem;
-  line-height: 1.4;
-}
-
-.readinessList small {
-  color: #6d778b;
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: capitalize;
 }
 
 .sourceList {
@@ -168,46 +96,6 @@
   font-size: 0.7rem;
 }
 
-.participants li {
-  display: grid;
-  align-items: center;
-  gap: 10px;
-  padding: 13px 0;
-  border-top: 1px solid #ece8e2;
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.participants li > span {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: 50%;
-  background: #e9edf5;
-  color: #273c67;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.participants small {
-  color: #6b7689;
-  font-size: 0.72rem;
-}
-
-.participants em {
-  grid-column: 2;
-  color: #8a5f16;
-  font-size: 0.7rem;
-  font-style: normal;
-}
-
-.emptyParticipants {
-  margin: 16px 0 0;
-  color: #65728a;
-  font-size: 0.8rem;
-  line-height: 1.45;
-}
-
 .articleFacts {
   display: grid;
   gap: 14px;
@@ -247,13 +135,5 @@
 
   .sideColumn {
     grid-template-columns: 1fr;
-  }
-
-  .readinessList li {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .readinessList small {
-    grid-column: 2;
   }
 }

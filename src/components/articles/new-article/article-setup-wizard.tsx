@@ -32,7 +32,7 @@ import type { AuthIdentity } from "@/lib/auth/identity";
 import {
   ClientArticleStep,
   EditorialDirectionStep,
-  InterviewSetupStep,
+  SourceNotesStep,
 } from "./article-setup-step";
 import { ArticleSetupReview } from "./article-setup-review";
 import styles from "./article-setup-wizard.module.css";
@@ -50,8 +50,8 @@ const steps = [
   },
   {
     number: 3 as const,
-    label: "Interview",
-    title: "Choose how to collect expertise",
+    label: "Sources",
+    title: "Add source material",
   },
   { number: 4 as const, label: "Review", title: "Review the setup" },
 ];
@@ -66,10 +66,7 @@ function requestMessage(error: unknown) {
   return "Articles are temporarily unavailable. Please try again.";
 }
 
-function submitLabel(values: ArticleSetupValues) {
-  if (values.interviewMethod === "client")
-    return "Create article & prepare interview";
-  if (values.interviewMethod === "self") return "Create article & interview me";
+function submitLabel() {
   return "Create article & build brief";
 }
 
@@ -99,7 +96,9 @@ export function ArticleSetupWizard({ identity }: { identity: AuthIdentity }) {
       })
       .catch(() => {
         if (active) {
-          setClientsError("Saved clients couldn’t be loaded. You can retry or create a new one.");
+          setClientsError(
+            "Saved clients couldn’t be loaded. You can retry or create a new one.",
+          );
         }
       })
       .finally(() => {
@@ -169,7 +168,9 @@ export function ArticleSetupWizard({ identity }: { identity: AuthIdentity }) {
     try {
       let clientId = parsed.data.clientId;
       if (!clientId) {
-        const client = await createAgencyClient({ name: parsed.data.clientName });
+        const client = await createAgencyClient({
+          name: parsed.data.clientName,
+        });
         clientId = client.id;
         setClients((current) =>
           current.some((item) => item.id === client.id)
@@ -182,7 +183,7 @@ export function ArticleSetupWizard({ identity }: { identity: AuthIdentity }) {
         toArticleInputFromSetup({ ...parsed.data, clientId }),
       );
       clearArticleSetupDraft();
-      router.push(nextArticlePath(created.id, parsed.data.interviewMethod));
+      router.push(nextArticlePath(created.id));
     } catch (error) {
       if (error instanceof ArticleRequestError && error.status === 401) {
         router.push(`/login?next=${encodeURIComponent("/articles/new")}`);
@@ -216,8 +217,8 @@ export function ArticleSetupWizard({ identity }: { identity: AuthIdentity }) {
             <p className={styles.eyebrow}>Agency article setup</p>
             <h1 id="setup-title">Create a client article</h1>
             <p>
-              Give Inkwell the editorial context it needs, then choose who
-              should contribute the expertise.
+              Give Inkwell the editorial direction and source notes it needs to
+              build your article brief.
             </p>
           </section>
 
@@ -275,7 +276,7 @@ export function ArticleSetupWizard({ identity }: { identity: AuthIdentity }) {
               />
             ) : null}
             {step === 3 ? (
-              <InterviewSetupStep
+              <SourceNotesStep
                 values={values}
                 errors={errors}
                 update={update}
@@ -303,7 +304,7 @@ export function ArticleSetupWizard({ identity }: { identity: AuthIdentity }) {
                 {isSubmitting ? (
                   "Creating article…"
                 ) : step === 4 ? (
-                  submitLabel(values)
+                  submitLabel()
                 ) : (
                   <>
                     Continue <ArrowRight size={16} aria-hidden />

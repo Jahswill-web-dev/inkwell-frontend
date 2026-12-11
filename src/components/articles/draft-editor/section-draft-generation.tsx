@@ -7,7 +7,7 @@ import {
   Trash,
 } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
-import type { SectionContentBlock } from "@/lib/articles/interview";
+import type { SectionContentBlock } from "@/lib/articles/content-block";
 import { SectionContentBlocks } from "./section-content-blocks";
 import type {
   SectionDraftGenerationError,

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   CalendarBlank,
-  Microphone,
   PencilSimple,
   Trash,
   User,
@@ -15,10 +14,7 @@ import { ArticleDeleteDialog } from "@/components/articles/article-delete-dialog
 import { ArticleRequestError, deleteArticle } from "@/lib/articles/client";
 import { formatDueDate } from "@/lib/dashboard/agency-format";
 import type { AuthIdentity } from "@/lib/auth/identity";
-import { ArticleWorkspaceNav } from "./article-workspace-nav";
 import { ArticleWorkspaceOverview } from "./article-workspace-overview";
-import { ClientInterviewManager } from "./client-interview-manager";
-import { InterviewNotes } from "../interview-notes/interview-notes";
 import { useArticleWorkspace } from "./use-article-workspace";
 import styles from "./article-workspace.module.css";
 
@@ -77,11 +73,9 @@ function WorkspaceFeedback({
 export function ArticleWorkspace({
   articleId,
   identity,
-  activeTab = "overview",
 }: {
   articleId: string;
   identity: AuthIdentity;
-  activeTab?: "overview" | "interviews" | "sources";
 }) {
   const router = useRouter();
   const { state, retry } = useArticleWorkspace(articleId, identity.username);
@@ -155,17 +149,6 @@ export function ArticleWorkspace({
             </div>
             <div className={styles.headerActions}>
               <Link
-                className={styles.interviewLink}
-                href={workspace.writerInterview.href}
-              >
-                <Microphone size={17} aria-hidden />
-                {workspace.writerInterview.state === "completed"
-                  ? "View writer interview"
-                  : workspace.writerInterview.state === "in_progress"
-                    ? "Continue interview"
-                    : "Interview me"}
-              </Link>
-              <Link
                 className={styles.editLink}
                 href={`/articles/${encodeURIComponent(articleId)}/edit`}
               >
@@ -184,14 +167,7 @@ export function ArticleWorkspace({
             </div>
           </header>
 
-          <ArticleWorkspaceNav activeTab={activeTab} articleId={articleId} />
-          {activeTab === "interviews" ? (
-            <ClientInterviewManager workspace={workspace} />
-          ) : activeTab === "sources" ? (
-            <InterviewNotes workspace={workspace} />
-          ) : (
-            <ArticleWorkspaceOverview workspace={workspace} />
-          )}
+          <ArticleWorkspaceOverview workspace={workspace} />
         </div>
       </div>
       {showDeleteDialog ? (

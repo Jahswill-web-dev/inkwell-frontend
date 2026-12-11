@@ -3,14 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRealtimeInterview } from "./use-realtime-interview";
 
 const {
-  associateSessionMock,
   createCallMock,
   elevenOptions,
   endSessionMock,
   startSessionMock,
   playback,
 } = vi.hoisted(() => ({
-  associateSessionMock: vi.fn().mockResolvedValue(undefined),
   createCallMock: vi.fn().mockResolvedValue({
     transport: "openai_webrtc",
     session_id: "11111111-1111-4111-8111-111111111111",
@@ -32,11 +30,6 @@ vi.mock("./audio-playback-observer", () => ({
     playback.callback = callback;
     return { attach: playback.attach, close: playback.close, resume: vi.fn() };
   },
-}));
-
-vi.mock("@/lib/articles/client-interview-api", () => ({
-  associateVoiceInterviewSession: associateSessionMock,
-  createVoiceInterviewSession: createCallMock,
 }));
 
 vi.mock("@elevenlabs/react", () => ({
@@ -83,7 +76,6 @@ class MockPeerConnection {
 beforeEach(() => {
   localStorage.clear();
   createCallMock.mockClear();
-  associateSessionMock.mockClear();
   startSessionMock.mockClear();
   endSessionMock.mockClear();
   elevenOptions.current = undefined;
@@ -129,7 +121,9 @@ describe("Live interview events", () => {
       getAudioTracks: () => [microphone],
     } as unknown as MediaStream);
     const { result } = renderHook(() =>
-      useRealtimeInterview("test-token", "openai_webrtc"),
+      useRealtimeInterview("test-token", "openai_webrtc", {
+        createSession: createCallMock,
+      }),
     );
     act(() => result.current.start());
     await waitFor(() =>
@@ -159,7 +153,9 @@ describe("Live interview events", () => {
       getAudioTracks: () => [microphone],
     } as unknown as MediaStream);
     const { result } = renderHook(() =>
-      useRealtimeInterview("test-token", "openai_webrtc"),
+      useRealtimeInterview("test-token", "openai_webrtc", {
+        createSession: createCallMock,
+      }),
     );
     act(() => result.current.start());
     await waitFor(() =>
@@ -181,6 +177,7 @@ describe("Live interview events", () => {
     const onEvent = vi.fn();
     const { result } = renderHook(() =>
       useRealtimeInterview("test-token", "openai_webrtc", {
+        createSession: createCallMock,
         observePlayback: true,
         onTranscriptTurn: save,
         onTranscriptChange,
@@ -245,6 +242,7 @@ describe("Live interview events", () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const { result } = renderHook(() =>
       useRealtimeInterview("test-token", "openai_webrtc", {
+        createSession: createCallMock,
         onTranscriptTurn: save,
       }),
     );
@@ -286,7 +284,10 @@ describe("Live interview events", () => {
   it("completes exactly once and does not reconnect after end_interview", async () => {
     const onComplete = vi.fn();
     const { result } = renderHook(() =>
-      useRealtimeInterview("test-token", "openai_webrtc", { onComplete }),
+      useRealtimeInterview("test-token", "openai_webrtc", {
+        createSession: createCallMock,
+        onComplete,
+      }),
     );
     act(() => result.current.start());
     await waitFor(() => expect(createCallMock).toHaveBeenCalledOnce());
@@ -324,7 +325,10 @@ describe("Live interview events", () => {
   it("ignores malformed end_interview arguments", async () => {
     const onComplete = vi.fn();
     const { result } = renderHook(() =>
-      useRealtimeInterview("test-token", "openai_webrtc", { onComplete }),
+      useRealtimeInterview("test-token", "openai_webrtc", {
+        createSession: createCallMock,
+        onComplete,
+      }),
     );
     act(() => result.current.start());
     await waitFor(() => expect(createCallMock).toHaveBeenCalledOnce());
@@ -354,6 +358,7 @@ describe("Live interview events", () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const { result } = renderHook(() =>
       useRealtimeInterview("test-token", "elevenlabs_webrtc", {
+        createSession: createCallMock,
         onTranscriptTurn: save,
       }),
     );
@@ -385,10 +390,5 @@ describe("Live interview events", () => {
       provider: "elevenlabs",
       voiceSessionId: "22222222-2222-4222-8222-222222222222",
     });
-    expect(associateSessionMock).toHaveBeenCalledWith(
-      "test-token",
-      "22222222-2222-4222-8222-222222222222",
-      "conv-test",
-    );
   });
 });

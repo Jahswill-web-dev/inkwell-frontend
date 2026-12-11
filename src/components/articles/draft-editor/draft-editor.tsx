@@ -69,22 +69,13 @@ import { DEFAULT_AUTH_IDENTITY, type AuthIdentity } from "@/lib/auth/identity";
 import {
   ArticleRequestError,
   createArticleDraft,
-  createSectionInterview,
-  generateSectionInterview,
   generateTalkingPoints,
   getArticle,
   getArticleDraft,
-  getLatestSectionInterview,
-  replaceSectionInterviewAnswers,
   updateArticleDraft,
 } from "@/lib/articles/client";
-import type {
-  SectionAnswer,
-  SectionContentBlock,
-  SectionInterview,
-} from "@/lib/articles/interview";
+import type { SectionContentBlock } from "@/lib/articles/content-block";
 import { ArticleProgress } from "../article-progress/article-progress";
-import { PipelineSourceStatus } from "../pipeline-source-status/pipeline-source-status";
 import { Checkbox } from "@/components/ui/checkbox/checkbox";
 import {
   countDraftWords,
@@ -98,7 +89,6 @@ import {
   type DraftSection,
 } from "./draft-editor-data";
 import { DraftRichSection, insertEditorImage } from "./draft-rich-section";
-import { SectionContentBlocks } from "./section-content-blocks";
 import {
   DraftSectionAssistantStatus,
   DraftSectionGenerationSurface,
@@ -114,20 +104,7 @@ type DraftLoadFailure = {
 };
 type MobileTab = "outline" | "assistant" | "format" | "more";
 type AssistantAction = "clearer" | "expand" | "example" | "tone" | "transition";
-type AssistantStartMode = "plan" | "guided" | "draft";
-type InterviewViewMode = "questions" | "complete" | "proposal";
-type InterviewSaveStatus = "idle" | "saving" | "saved" | "failed";
-type InterviewViewState = {
-  active: boolean;
-  answers: Record<string, string>;
-  currentQuestion: number;
-  interview: SectionInterview;
-  mode: InterviewViewMode;
-  revision: number;
-  savedRevision: number;
-  saveError: string | null;
-  saveStatus: InterviewSaveStatus;
-};
+type AssistantStartMode = "plan" | "draft";
 type GeneratedResult = {
   sectionId: string;
   points: string[];
@@ -141,36 +118,6 @@ type GenerationError = {
 const DRAFT_OUTLINE_DRAWER_ID = "draft-outline-drawer";
 const DRAFT_ASSISTANT_ID = "draft-writing-assistant";
 const articleIdSchema = z.string().uuid();
-const INTERVIEW_AUTOSAVE_DELAY = 800;
-
-function createInterviewView(interview: SectionInterview): InterviewViewState {
-  const savedAnswers = new Map(
-    interview.answers.map((answer) => [
-      answer.question_id,
-      answer.answer ?? "",
-    ]),
-  );
-  return {
-    active: true,
-    answers: Object.fromEntries(
-      interview.questions.map((question) => [
-        question.id,
-        savedAnswers.get(question.id) ?? "",
-      ]),
-    ),
-    currentQuestion: 0,
-    interview,
-    mode:
-      interview.status === "generated" && interview.generated_blocks
-        ? "proposal"
-        : "questions",
-    revision: 0,
-    savedRevision: 0,
-    saveError: null,
-    saveStatus: "idle",
-  };
-}
-
 type Suggestion = {
   action: AssistantAction;
   original: string;
@@ -238,11 +185,6 @@ const startModeCopy: Record<
   { title: string; subtitle: string }
 > = {
   plan: { title: "Help me plan", subtitle: "Create 3–5 talking points" },
-  guided: {
-    title: "Interview me about this section",
-    subtitle:
-      "A section-specific interview that only helps build the selected section",
-  },
   draft: {
     title: "Draft this section",
     subtitle: "Generate a complete first draft",
@@ -305,13 +247,6 @@ export function DraftEditor({
   const [assistantStartMode, setAssistantStartMode] =
     useState<AssistantStartMode>("plan");
   const [assistantDirection, setAssistantDirection] = useState("");
-  const [interviewViews, setInterviewViews] = useState<
-    Record<string, InterviewViewState>
-  >({});
-  const [interviewError, setInterviewError] = useState<string | null>(null);
-  const [isLoadingInterview, setIsLoadingInterview] = useState(false);
-  const [isGeneratingInterview, setIsGeneratingInterview] = useState(false);
-  const [isApplyingInterview, setIsApplyingInterview] = useState(false);
   const [generatedResult, setGeneratedResult] =
     useState<GeneratedResult | null>(null);
   const [generationError, setGenerationError] =
@@ -353,17 +288,9 @@ export function DraftEditor({
   const outlineCloseRef = useRef<HTMLButtonElement>(null);
   const assistantOpenRef = useRef<HTMLButtonElement>(null);
   const assistantCloseRef = useRef<HTMLButtonElement>(null);
-  const guidedAnswerRef = useRef<HTMLTextAreaElement>(null);
-  const interviewViewsRef = useRef<Record<string, InterviewViewState>>({});
-  const interviewSaveTimersRef = useRef(new Map<string, number>());
-  const interviewSaveChainsRef = useRef(new Map<string, Promise<boolean>>());
-  const flushInterviewAnswersRef = useRef<
-    (sectionId: string) => Promise<boolean>
-  >(async () => true);
   const dirtyRef = useRef(false);
   const skipNextAutosaveRef = useRef(true);
   const generationRequestRef = useRef(0);
-  const interviewRequestRef = useRef(0);
 
   const activeSection =
     draft.sections.find((section) => section.id === activeSectionId) ??
@@ -375,10 +302,6 @@ export function DraftEditor({
   const activeSectionIsEmpty = activeSection
     ? !editorStateText(activeSection.editorState).trim()
     : true;
-  const activeInterviewView = activeSection
-    ? interviewViews[activeSection.id]
-    : undefined;
-
   const openOutline = useCallback(() => {
     setIsOutlineExpanded(true);
     window.setTimeout(() => outlineCloseRef.current?.focus(), 0);
@@ -390,7 +313,6 @@ export function DraftEditor({
   }, []);
 
   const closeAssistant = useCallback(() => {
-    void flushInterviewAnswersRef.current(activeSectionIdRef.current);
     setIsAssistantOpen(false);
     window.setTimeout(() => assistantOpenRef.current?.focus(), 0);
   }, []);
@@ -402,18 +324,13 @@ export function DraftEditor({
 
   const activateSection = useCallback((sectionId: string) => {
     if (activeSectionIdRef.current !== sectionId) {
-      void flushInterviewAnswersRef.current(activeSectionIdRef.current);
       activeSectionIdRef.current = sectionId;
       setSelectedText("");
       setSuggestion(null);
       setGeneratedResult(null);
       setGenerationError(null);
       generationRequestRef.current += 1;
-      interviewRequestRef.current += 1;
       setIsGeneratingTalkingPoints(false);
-      setIsLoadingInterview(false);
-      setIsGeneratingInterview(false);
-      setInterviewError(null);
       setAssistantInstruction("");
       setAssistantDirection("");
       setGoalExpanded(true);
@@ -673,16 +590,6 @@ export function DraftEditor({
     };
   }, [saveDraft]);
 
-  useEffect(
-    () => () => {
-      interviewSaveTimersRef.current.forEach((timer) =>
-        window.clearTimeout(timer),
-      );
-      interviewSaveTimersRef.current.clear();
-    },
-    [],
-  );
-
   useEffect(() => {
     const editor = activeEditorRef.current;
     if (!editor) return;
@@ -922,348 +829,11 @@ export function DraftEditor({
     }
   };
 
-  const setInterviewView = useCallback(
-    (
-      sectionId: string,
-      update: (view: InterviewViewState) => InterviewViewState,
-    ) => {
-      const current = interviewViewsRef.current[sectionId];
-      if (!current) return;
-      const next = {
-        ...interviewViewsRef.current,
-        [sectionId]: update(current),
-      };
-      interviewViewsRef.current = next;
-      setInterviewViews(next);
-    },
-    [],
-  );
-
-  const storeInterview = useCallback((interview: SectionInterview) => {
-    const next = {
-      ...interviewViewsRef.current,
-      [interview.section_id]: createInterviewView(interview),
-    };
-    interviewViewsRef.current = next;
-    setInterviewViews(next);
-  }, []);
-
-  const flushInterviewAnswers = useCallback(
-    async (sectionId: string) => {
-      const timer = interviewSaveTimersRef.current.get(sectionId);
-      if (timer) {
-        window.clearTimeout(timer);
-        interviewSaveTimersRef.current.delete(sectionId);
-      }
-      if (!savedArticleId) return false;
-
-      const previous = interviewSaveChainsRef.current.get(sectionId);
-      const save = (previous ?? Promise.resolve(true)).then(async () => {
-        const view = interviewViewsRef.current[sectionId];
-        if (!view || view.revision === view.savedRevision) return true;
-        const revision = view.revision;
-        const answers: SectionAnswer[] = view.interview.questions.map(
-          (question) => ({
-            question_id: question.id,
-            answer: view.answers[question.id]?.trim() || null,
-          }),
-        );
-        setInterviewView(sectionId, (current) => ({
-          ...current,
-          saveError: null,
-          saveStatus: "saving",
-        }));
-        try {
-          const interview = await replaceSectionInterviewAnswers(
-            savedArticleId,
-            sectionId,
-            view.interview.id,
-            { answers },
-          );
-          setInterviewView(sectionId, (current) => ({
-            ...current,
-            interview,
-            savedRevision: Math.max(current.savedRevision, revision),
-            saveError: null,
-            saveStatus:
-              current.revision > revision ? "idle" : ("saved" as const),
-          }));
-          return true;
-        } catch (caught) {
-          if (caught instanceof ArticleRequestError && caught.status === 401) {
-            push(loginPath);
-            return false;
-          }
-          setInterviewView(sectionId, (current) => ({
-            ...current,
-            saveError:
-              caught instanceof ArticleRequestError
-                ? caught.message
-                : "We couldn’t save your answers. Please try again.",
-            saveStatus: "failed",
-          }));
-          return false;
-        }
-      });
-      interviewSaveChainsRef.current.set(sectionId, save);
-      return save;
-    },
-    [loginPath, push, savedArticleId, setInterviewView],
-  );
-
-  flushInterviewAnswersRef.current = flushInterviewAnswers;
-
-  const scheduleInterviewSave = useCallback(
-    (sectionId: string) => {
-      const existing = interviewSaveTimersRef.current.get(sectionId);
-      if (existing) window.clearTimeout(existing);
-      interviewSaveTimersRef.current.set(
-        sectionId,
-        window.setTimeout(() => {
-          interviewSaveTimersRef.current.delete(sectionId);
-          void flushInterviewAnswers(sectionId);
-        }, INTERVIEW_AUTOSAVE_DELAY),
-      );
-    },
-    [flushInterviewAnswers],
-  );
-
-  const focusGuidedAnswer = () => {
-    window.setTimeout(() => guidedAnswerRef.current?.focus(), 0);
-  };
-
-  const createNewInterview = async (sectionId: string) => {
-    if (!savedArticleId || isLoadingInterview) return;
-    if (
-      interviewViewsRef.current[sectionId] &&
-      !(await flushInterviewAnswers(sectionId))
-    )
-      return;
-    const requestId = interviewRequestRef.current + 1;
-    interviewRequestRef.current = requestId;
-    setInterviewError(null);
-    setIsLoadingInterview(true);
-    try {
-      const interview = await createSectionInterview(savedArticleId, sectionId);
-      if (interviewRequestRef.current !== requestId) return;
-      storeInterview(interview);
-      setGoalExpanded(false);
-      focusGuidedAnswer();
-    } catch (caught) {
-      if (interviewRequestRef.current !== requestId) return;
-      if (caught instanceof ArticleRequestError && caught.status === 401) {
-        push(loginPath);
-        return;
-      }
-      setInterviewError(
-        caught instanceof ArticleRequestError
-          ? caught.message
-          : "We couldn’t start the interview. Please try again.",
-      );
-    } finally {
-      if (interviewRequestRef.current === requestId)
-        setIsLoadingInterview(false);
-    }
-  };
-
-  const beginAssistantStart = async () => {
-    if (assistantStartMode === "guided") {
-      if (!activeSection || !savedArticleId || isLoadingInterview) return;
-      const existingView = interviewViewsRef.current[activeSection.id];
-      if (existingView) {
-        setInterviewView(activeSection.id, (view) => ({
-          ...view,
-          active: true,
-        }));
-        setGoalExpanded(false);
-        focusGuidedAnswer();
-        return;
-      }
-
-      const requestedSectionId = activeSection.id;
-      const requestId = interviewRequestRef.current + 1;
-      interviewRequestRef.current = requestId;
-      setInterviewError(null);
-      setIsLoadingInterview(true);
-      try {
-        const interview = await getLatestSectionInterview(
-          savedArticleId,
-          requestedSectionId,
-        );
-        if (interviewRequestRef.current !== requestId) return;
-        storeInterview(interview);
-        setGoalExpanded(false);
-        focusGuidedAnswer();
-      } catch (caught) {
-        if (interviewRequestRef.current !== requestId) return;
-        if (caught instanceof ArticleRequestError && caught.status === 401) {
-          push(loginPath);
-          return;
-        }
-        if (
-          caught instanceof ArticleRequestError &&
-          caught.status === 404 &&
-          caught.code === "section_interview_not_found"
-        ) {
-          setIsLoadingInterview(false);
-          await createNewInterview(requestedSectionId);
-          return;
-        }
-        setInterviewError(
-          caught instanceof ArticleRequestError
-            ? caught.message
-            : "We couldn’t load the interview. Please try again.",
-        );
-      } finally {
-        if (interviewRequestRef.current === requestId)
-          setIsLoadingInterview(false);
-      }
-      return;
-    }
+  const beginAssistantStart = () => {
     if (assistantStartMode === "draft") {
       void sectionDraft.generate();
-      return;
-    }
-    void requestTalkingPoints();
-  };
-
-  const moveGuidedQuestion = async (direction: -1 | 1) => {
-    if (!activeSection || !(await flushInterviewAnswers(activeSection.id)))
-      return;
-    setInterviewView(activeSection.id, (view) => ({
-      ...view,
-      currentQuestion: Math.min(
-        view.interview.questions.length - 1,
-        Math.max(0, view.currentQuestion + direction),
-      ),
-      mode: "questions",
-    }));
-    focusGuidedAnswer();
-  };
-
-  const continueGuidedSession = async () => {
-    if (!activeSection || !activeInterviewView) return;
-    if (!(await flushInterviewAnswers(activeSection.id))) return;
-    if (
-      activeInterviewView.currentQuestion ===
-      activeInterviewView.interview.questions.length - 1
-    ) {
-      setInterviewView(activeSection.id, (view) => ({
-        ...view,
-        mode: "complete",
-      }));
-      return;
-    }
-    setInterviewView(activeSection.id, (view) => ({
-      ...view,
-      currentQuestion: view.currentQuestion + 1,
-      mode: "questions",
-    }));
-    focusGuidedAnswer();
-  };
-
-  const exitGuidedSession = async () => {
-    if (!activeSection || !(await flushInterviewAnswers(activeSection.id)))
-      return;
-    setInterviewView(activeSection.id, (view) => ({ ...view, active: false }));
-    setGoalExpanded(true);
-  };
-
-  const generateInterviewProposal = async () => {
-    if (
-      !activeSection ||
-      !activeInterviewView ||
-      !savedArticleId ||
-      isGeneratingInterview
-    )
-      return;
-    if (!(await flushInterviewAnswers(activeSection.id))) return;
-    setInterviewError(null);
-    setIsGeneratingInterview(true);
-    try {
-      const interview = await generateSectionInterview(
-        savedArticleId,
-        activeSection.id,
-        activeInterviewView.interview.id,
-      );
-      setInterviewView(activeSection.id, (view) => ({
-        ...view,
-        interview,
-        mode: "proposal",
-      }));
-    } catch (caught) {
-      if (caught instanceof ArticleRequestError && caught.status === 401) {
-        push(loginPath);
-        return;
-      }
-      if (
-        caught instanceof ArticleRequestError &&
-        caught.code === "section_interview_stale"
-      ) {
-        setInterviewView(activeSection.id, (view) => ({
-          ...view,
-          interview: { ...view.interview, is_stale: true },
-        }));
-      }
-      setInterviewError(
-        caught instanceof ArticleRequestError
-          ? caught.message
-          : "We couldn’t generate the proposal. Please try again.",
-      );
-    } finally {
-      setIsGeneratingInterview(false);
-    }
-  };
-
-  const applyInterviewProposal = async () => {
-    const blocks = activeInterviewView?.interview.generated_blocks;
-    if (
-      !activeSection ||
-      !activeInterviewView ||
-      !savedArticleId ||
-      !blocks ||
-      isApplyingInterview
-    )
-      return;
-    const editorState = createEditorStateFromBlocks(blocks);
-    const nextDraft: DraftArticleState = {
-      ...draft,
-      sections: draft.sections.map((section) =>
-        section.id === activeSection.id ? { ...section, editorState } : section,
-      ),
-    };
-    setInterviewError(null);
-    setIsApplyingInterview(true);
-    try {
-      const saved = await updateArticleDraft(
-        savedArticleId,
-        toArticleDraftPatch(nextDraft),
-      );
-      skipNextAutosaveRef.current = true;
-      dirtyRef.current = false;
-      setDraft({ ...nextDraft, savedAt: saved.updated_at });
-      setLastSavedAt(saved.updated_at);
-      setSaveStatus("saved");
-      const editor = editorsRef.current.get(activeSection.id);
-      if (editor) editor.setEditorState(editor.parseEditorState(editorState));
-      setInterviewView(activeSection.id, (view) => ({
-        ...view,
-        active: false,
-      }));
-      setStatusMessage("The interview proposal replaced this section.");
-      setGoalExpanded(true);
-    } catch (caught) {
-      if (caught instanceof ArticleRequestError && caught.status === 401) {
-        push(loginPath);
-        return;
-      }
-      setInterviewError(
-        caught instanceof ArticleRequestError
-          ? caught.message
-          : "We couldn’t save the proposal. Please try again.",
-      );
-    } finally {
-      setIsApplyingInterview(false);
+    } else {
+      void requestTalkingPoints();
     }
   };
 
@@ -1334,7 +904,6 @@ export function DraftEditor({
   };
 
   const reviewArticle = async () => {
-    if (!(await flushInterviewAnswers(activeSectionIdRef.current))) return;
     if (await saveDraft("saved", "Draft saved and ready for review.")) {
       setStatusMessage("Draft saved and ready for review.");
       push(`/articles/new/review?articleId=${articleId}`);
@@ -1342,7 +911,6 @@ export function DraftEditor({
   };
 
   const openPreview = async () => {
-    if (!(await flushInterviewAnswers(activeSectionIdRef.current))) return;
     setPreviewOpen(true);
   };
 
@@ -1641,243 +1209,6 @@ export function DraftEditor({
     );
   };
 
-  const renderGuidedAssistant = () => {
-    if (!activeInterviewView || !activeSection) return null;
-    const questionIndex = activeInterviewView.currentQuestion;
-    const questions = activeInterviewView.interview.questions;
-    const question = questions[questionIndex];
-    const questionCount = questions.length;
-    const progress = ((questionIndex + 1) / questionCount) * 100;
-    const hasSubstantiveAnswer = Object.values(
-      activeInterviewView.answers,
-    ).some((answer) => answer.trim());
-    const blocks = activeInterviewView.interview.generated_blocks;
-    const saveLabel =
-      activeInterviewView.saveStatus === "saving"
-        ? "Saving answers…"
-        : activeInterviewView.saveStatus === "saved"
-          ? "Answers saved"
-          : activeInterviewView.saveStatus === "failed"
-            ? "Answers not saved"
-            : "";
-
-    return (
-      <div className={styles.assistantContent}>
-        {renderAssistantSectionContext()}
-        <p className={styles.guidedGoal}>{activeSection.goal}</p>
-        <div className={styles.guidedHeader}>
-          <span>Section-specific interview</span>
-          <button onClick={() => void exitGuidedSession()} type="button">
-            Exit <X size={19} aria-hidden />
-          </button>
-        </div>
-        {activeInterviewView.interview.is_stale ? (
-          <div className={styles.interviewWarning} role="alert">
-            <p>
-              This interview uses older article context. Your answers are safe,
-              but a new interview is required before generating.
-            </p>
-            <button
-              disabled={isLoadingInterview}
-              onClick={() => void createNewInterview(activeSection.id)}
-              type="button"
-            >
-              {isLoadingInterview ? "Starting…" : "Start new interview"}
-            </button>
-          </div>
-        ) : null}
-        {interviewError ? (
-          <div className={styles.generationError} role="alert">
-            <span>{interviewError}</span>
-          </div>
-        ) : null}
-        {activeInterviewView.mode === "proposal" && blocks ? (
-          <section
-            aria-labelledby="interview-proposal-title"
-            className={styles.interviewProposal}
-          >
-            <div className={styles.readyStatus} role="status">
-              <CheckCircle size={23} weight="bold" aria-hidden />
-              <span>Section proposal ready</span>
-            </div>
-            <h3 id="interview-proposal-title">Review the proposed section</h3>
-            <p>Nothing changes until you accept this proposal.</p>
-            <SectionContentBlocks
-              blocks={blocks}
-              className={styles.interviewBlocks}
-              subheadingAs="h4"
-            />
-            <button
-              className={styles.primaryAssistantButton}
-              disabled={isApplyingInterview}
-              onClick={() => void applyInterviewProposal()}
-              type="button"
-            >
-              {isApplyingInterview ? "Saving section…" : "Replace section"}
-            </button>
-            <button
-              className={styles.secondaryAssistantButton}
-              disabled={
-                isGeneratingInterview || activeInterviewView.interview.is_stale
-              }
-              onClick={() => void generateInterviewProposal()}
-              type="button"
-            >
-              {isGeneratingInterview ? "Generating…" : "Generate another"}
-            </button>
-            <button
-              className={styles.assistantTextButton}
-              onClick={() => {
-                setInterviewView(activeSection.id, (view) => ({
-                  ...view,
-                  mode: "questions",
-                }));
-                focusGuidedAnswer();
-              }}
-              type="button"
-            >
-              Back to answers
-            </button>
-          </section>
-        ) : activeInterviewView.mode === "complete" ? (
-          <section
-            aria-labelledby="guided-complete-title"
-            className={styles.guidedComplete}
-          >
-            <CheckCircle size={34} weight="bold" aria-hidden />
-            <h3 id="guided-complete-title">Your answers are ready</h3>
-            <p>
-              Generate a proposed replacement for this section, or go back to
-              refine your answers.
-            </p>
-            <button
-              className={styles.primaryAssistantButton}
-              disabled={
-                !hasSubstantiveAnswer ||
-                activeInterviewView.interview.is_stale ||
-                isGeneratingInterview
-              }
-              onClick={() => void generateInterviewProposal()}
-              type="button"
-            >
-              {isGeneratingInterview ? "Generating…" : "Generate proposal"}
-            </button>
-            {!hasSubstantiveAnswer ? (
-              <p className={styles.guidedHint}>
-                Answer at least one question to generate a proposal.
-              </p>
-            ) : null}
-            <button
-              className={styles.assistantTextButton}
-              onClick={() => {
-                setInterviewView(activeSection.id, (view) => ({
-                  ...view,
-                  mode: "questions",
-                }));
-                focusGuidedAnswer();
-              }}
-              type="button"
-            >
-              Back to questions
-            </button>
-          </section>
-        ) : (
-          <section
-            aria-labelledby="guided-question-title"
-            className={styles.guidedQuestion}
-          >
-            <div className={styles.guidedProgressRow}>
-              <span>
-                Question {questionIndex + 1} of {questionCount}
-              </span>
-              <div className={styles.guidedNavigation}>
-                <button
-                  aria-label="Previous question"
-                  disabled={questionIndex === 0}
-                  onClick={() => void moveGuidedQuestion(-1)}
-                  type="button"
-                >
-                  <ArrowLeft size={19} aria-hidden />
-                </button>
-                <button
-                  aria-label="Next question"
-                  disabled={questionIndex === questionCount - 1}
-                  onClick={() => void moveGuidedQuestion(1)}
-                  type="button"
-                >
-                  <ArrowRight size={19} aria-hidden />
-                </button>
-              </div>
-            </div>
-            <div
-              aria-label={`Question ${questionIndex + 1} progress`}
-              aria-valuemax={questionCount}
-              aria-valuemin={1}
-              aria-valuenow={questionIndex + 1}
-              className={styles.guidedProgressTrack}
-              role="progressbar"
-            >
-              <span style={{ width: `${progress}%` }} />
-            </div>
-            <h3 id="guided-question-title">{question.question}</h3>
-            <textarea
-              aria-labelledby="guided-question-title"
-              maxLength={10_000}
-              onChange={(event) => {
-                const answer = event.target.value;
-                setInterviewView(activeSection.id, (view) => ({
-                  ...view,
-                  answers: { ...view.answers, [question.id]: answer },
-                  mode: "questions",
-                  revision: view.revision + 1,
-                  saveError: null,
-                  saveStatus: "idle",
-                }));
-                scheduleInterviewSave(activeSection.id);
-              }}
-              onBlur={() => void flushInterviewAnswers(activeSection.id)}
-              placeholder="Write your answer here…"
-              ref={guidedAnswerRef}
-              value={activeInterviewView.answers[question.id] ?? ""}
-            />
-            <p className={styles.guidedHint}>{question.answer_guidance}</p>
-            {saveLabel ? (
-              <p className={styles.interviewSaveStatus} role="status">
-                {saveLabel}
-              </p>
-            ) : null}
-            {activeInterviewView.saveError ? (
-              <div className={styles.generationError} role="alert">
-                <span>{activeInterviewView.saveError}</span>
-                <button
-                  onClick={() => void flushInterviewAnswers(activeSection.id)}
-                  type="button"
-                >
-                  Try again
-                </button>
-              </div>
-            ) : null}
-            <div className={styles.guidedActions}>
-              <button
-                onClick={() => void continueGuidedSession()}
-                type="button"
-              >
-                Skip
-              </button>
-              <button
-                className={styles.primaryAssistantButton}
-                onClick={() => void continueGuidedSession()}
-                type="button"
-              >
-                Continue
-              </button>
-            </div>
-          </section>
-        )}
-      </div>
-    );
-  };
-
   const renderStartAssistant = (surface: "desktop" | "mobile") => (
     <div className={styles.assistantContent}>
       {renderAssistantSectionContext()}
@@ -1910,51 +1241,26 @@ export function DraftEditor({
       <label className={styles.directionField}>
         <span>Add a direction (optional)</span>
         <input
-          disabled={assistantStartMode === "guided"}
           maxLength={1000}
           onChange={(event) => setAssistantDirection(event.target.value)}
-          placeholder={
-            assistantStartMode === "guided"
-              ? "Not used for the section interview"
-              : "Use a practical example from software development"
-          }
+          placeholder="Use a practical example from software development"
           value={assistantDirection}
         />
       </label>
       {assistantStartMode === "plan" ? renderGenerationError() : null}
-      {interviewError ? (
-        <div className={styles.generationError} role="alert">
-          <span>{interviewError}</span>
-          <button
-            disabled={isLoadingInterview}
-            onClick={() => void beginAssistantStart()}
-            type="button"
-          >
-            Try again
-          </button>
-        </div>
-      ) : null}
       <button
         className={styles.primaryAssistantButton}
-        disabled={
-          isGeneratingTalkingPoints ||
-          isLoadingInterview ||
-          isGeneratingDraftSection
-        }
+        disabled={isGeneratingTalkingPoints || isGeneratingDraftSection}
         onClick={() => void beginAssistantStart()}
         type="button"
       >
-        {isLoadingInterview
-          ? "Loading interview…"
-          : isGeneratingDraftSection
-            ? "Drafting section…"
-            : isGeneratingTalkingPoints
-              ? "Generating talking points…"
-              : assistantStartMode === "guided"
-                ? "Start writing together"
-                : assistantStartMode === "draft"
-                  ? "Draft this section"
-                  : "Generate talking points"}
+        {isGeneratingDraftSection
+          ? "Drafting section…"
+          : isGeneratingTalkingPoints
+            ? "Generating talking points…"
+            : assistantStartMode === "draft"
+              ? "Draft this section"
+              : "Generate talking points"}
       </button>
     </div>
   );
@@ -2078,7 +1384,6 @@ export function DraftEditor({
     if (generatedResult?.sectionId === activeSectionId)
       return renderGeneratedAssistant(surface);
     if (selectedText.trim()) return renderImprovementAssistant(surface);
-    if (activeInterviewView?.active) return renderGuidedAssistant();
     if (activeSectionIsEmpty) return renderStartAssistant(surface);
     return renderGuidanceAssistant(surface);
   };
@@ -2292,11 +1597,6 @@ export function DraftEditor({
               </aside>
               <article className={styles.articleCanvas}>
                 <div className={styles.articleBody}>
-                  <PipelineSourceStatus
-                    articleId={articleId}
-                    contentLabel="draft"
-                    contentUpdatedAt={lastSavedAt}
-                  />
                   <h1>{draft.title}</h1>
                   {draft.sections.map((section, index) => (
                     <Fragment key={section.id}>
@@ -2397,11 +1697,6 @@ export function DraftEditor({
           </header>
           <ArticleProgress currentStep="draft" compact articleId={articleId} />
           <article className={styles.mobileArticle}>
-            <PipelineSourceStatus
-              articleId={articleId}
-              contentLabel="draft"
-              contentUpdatedAt={lastSavedAt}
-            />
             {draft.sections.map((section, index) => (
               <Fragment key={section.id}>
                 <DraftRichSection
@@ -2447,7 +1742,7 @@ export function DraftEditor({
                   <>
                     <h2>Format</h2>
                     {sectionDraft.isVisible ? (
-                      <p className={styles.guidedHint}>
+                      <p className={styles.assistantHint}>
                         Use or discard the draft preview before formatting this
                         section.
                       </p>

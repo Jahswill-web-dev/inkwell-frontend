@@ -1,6 +1,6 @@
 import type { Article } from "@/lib/articles/article";
 import type { ArticleDraft, ArticleDraftPatch } from "@/lib/articles/draft";
-import type { SectionContentBlock } from "@/lib/articles/interview";
+import type { SectionContentBlock } from "@/lib/articles/content-block";
 import {
   $createParagraphNode,
   $createTextNode,

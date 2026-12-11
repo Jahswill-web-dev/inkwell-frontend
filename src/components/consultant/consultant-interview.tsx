@@ -7,7 +7,7 @@ import {
   consultantRequest as api,
   type Interview,
 } from "@/lib/consultant/client";
-import type { VoiceSessionResponse } from "@/lib/articles/client-interview-api";
+import type { VoiceSessionResponse } from "@/lib/consultant/voice";
 import { useRealtimeInterview } from "@/components/interview/use-realtime-interview";
 import styles from "./consultant.module.css";
 import { ConsultantInterviewPreparation } from "./consultant-interview-preparation";

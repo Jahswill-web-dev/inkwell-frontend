@@ -3,21 +3,14 @@ import { Check, type IconWeight } from "@phosphor-icons/react";
 import styles from "./article-progress.module.css";
 
 export type ArticleWorkflowStep =
-  | "setup"
-  | "interviews"
-  | "sources"
-  | "brief"
-  | "outline"
-  | "draft"
-  | "review"
-  | "publish";
+  "setup" | "brief" | "outline" | "draft" | "review" | "publish";
 
 type ProgressStep = {
   id: ArticleWorkflowStep;
   desktopLabel: string;
   mobileLabel: string;
   href?: string;
-  workspaceHref?: "article" | "interviews" | "sources";
+  workspaceHref?: "article";
 };
 
 const steps: readonly ProgressStep[] = [
@@ -26,18 +19,6 @@ const steps: readonly ProgressStep[] = [
     desktopLabel: "Setup",
     mobileLabel: "Setup",
     workspaceHref: "article",
-  },
-  {
-    id: "interviews",
-    desktopLabel: "Interviews",
-    mobileLabel: "Interview",
-    workspaceHref: "interviews",
-  },
-  {
-    id: "sources",
-    desktopLabel: "Sources",
-    mobileLabel: "Sources",
-    workspaceHref: "sources",
   },
   {
     id: "brief",

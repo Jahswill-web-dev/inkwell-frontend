@@ -1,5 +1,5 @@
 import type { ElementType } from "react";
-import type { SectionContentBlock } from "@/lib/articles/interview";
+import type { SectionContentBlock } from "@/lib/articles/content-block";
 
 export function SectionContentBlocks({
   blocks,

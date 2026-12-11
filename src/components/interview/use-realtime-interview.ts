@@ -2,14 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConversation } from "@elevenlabs/react";
-import {
-  associateVoiceInterviewSession,
-  createVoiceInterviewSession,
-} from "@/lib/articles/client-interview-api";
 import type {
+  CreateVoiceSession,
   InterviewTranscriptTurn,
   VoiceTransport,
-} from "@/lib/articles/client-interview-api";
+} from "@/lib/consultant/voice";
 import {
   createAudioPlaybackObserver,
   type AudioPlaybackState,
@@ -34,7 +31,7 @@ export type VoiceEndReason =
   | "component_unmounted";
 
 type RealtimeInterviewOptions = {
-  createSession?: typeof createVoiceInterviewSession;
+  createSession: CreateVoiceSession;
   onComplete?: (reason: RealtimeCompletionReason) => void;
   onTranscriptTurn?: (turn: InterviewTranscriptTurn) => Promise<void>;
   observePlayback?: boolean;
@@ -118,7 +115,7 @@ export function useRealtimeInterview(
     onTranscriptChange,
     onPlayback,
     onEvent,
-  }: RealtimeInterviewOptions = {},
+  }: RealtimeInterviewOptions,
 ) {
   const createSessionRef = useRef(createSession);
   useEffect(() => {
@@ -307,13 +304,6 @@ export function useRealtimeInterview(
         externalSessionIdRef.current = conversationId;
         setInterviewStatus("connected");
         setError(null);
-        const sessionId = voiceSessionIdRef.current;
-        if (sessionId)
-          void associateVoiceInterviewSession(
-            token,
-            sessionId,
-            conversationId,
-          ).catch(() => undefined);
       },
       onDisconnect: (details) => {
         if (!activeRef.current || details.reason === "user") return;
@@ -479,9 +469,7 @@ export function useRealtimeInterview(
       if (!reconnecting) setError(null);
       try {
         if (transport === "elevenlabs_webrtc") {
-          const session = await (
-            createSessionRef.current ?? createVoiceInterviewSession
-          )(token);
+          const session = await createSessionRef.current(token);
           if (generation !== generationRef.current || !activeRef.current)
             return;
           if (session.transport !== "elevenlabs_webrtc")
@@ -851,9 +839,7 @@ export function useRealtimeInterview(
         // Drain the durable outbox first so its context includes the final turns
         // received just before the interrupted connection closed.
         await flushRef.current();
-        const answer = await (
-          createSessionRef.current ?? createVoiceInterviewSession
-        )(token, sdp);
+        const answer = await createSessionRef.current(token, sdp);
         if (generation !== generationRef.current || !activeRef.current) return;
         if (answer.transport !== "openai_webrtc")
           throw new Error(

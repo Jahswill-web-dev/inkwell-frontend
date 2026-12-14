@@ -6,8 +6,8 @@ const { requireUser } = vi.hoisted(() => ({
   requireUser: vi.fn(),
 }));
 vi.mock("@/lib/auth/session", () => ({ requireUser }));
-vi.mock("@/components/dashboard/dashboard-home", () => ({
-  DashboardHome: () => <div>Workspace dashboard</div>,
+vi.mock("@/components/seo/website-dashboard", () => ({
+  WebsiteDashboard: () => <div>Website dashboard</div>,
 }));
 afterEach(() => {
   cleanup();
@@ -24,7 +24,7 @@ const user = {
 it("opens the dashboard for an authenticated account without an experience preference", async () => {
   requireUser.mockResolvedValue(user);
   render(await DashboardPage());
-  expect(screen.getByText("Workspace dashboard")).toBeVisible();
+  expect(screen.getByText("Website dashboard")).toBeVisible();
   expect(requireUser).toHaveBeenCalledWith("/dashboard");
 });
 

@@ -35,6 +35,8 @@ export function safeProtectedPath(value: string | null | undefined): string {
       url.pathname === "/onboarding" ||
       url.pathname === "/dashboard" ||
       url.pathname.startsWith("/dashboard/") ||
+      url.pathname === "/websites" ||
+      url.pathname.startsWith("/websites/") ||
       url.pathname === "/articles" ||
       url.pathname.startsWith("/articles/");
 

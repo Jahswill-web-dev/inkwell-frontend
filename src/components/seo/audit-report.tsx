@@ -2,27 +2,27 @@
 
 import Link from "next/link";
 import { ArrowLeft, CaretDown } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AuthIdentity } from "@/lib/auth/identity";
 import { getAudit, listWebsites } from "@/lib/seo/client";
 import type { AuditDetail, Finding } from "@/lib/seo/schema";
+import { coverageLabel } from "./audit-coverage";
 import { SiteShell } from "./site-shell";
 import styles from "./seo.module.css";
 
-const severities = ["high", "medium", "low", "info"] as const;
-const labels: Record<string, string> = {
-  page_unchecked: "Pages that could not be checked",
-  http_error: "HTTP errors",
-  redirect: "Redirects",
-  missing_title: "Missing page titles",
-  missing_description: "Missing descriptions",
-  missing_h1: "Missing H1 headings",
-  noindex: "Pages marked noindex",
-  canonical_target: "Canonical URLs to review",
-  sitemap_redirect: "Sitemap URLs that redirect",
-  duplicate_title: "Duplicate page titles",
-  duplicate_description: "Duplicate descriptions",
-};
+function recommendationParts(finding: Finding) {
+  const { issue, action } = finding.evidence;
+  if (typeof issue === "string" && typeof action === "string") {
+    return { issue, action };
+  }
+  const separator = finding.message.indexOf(": ");
+  if (separator === -1)
+    return { issue: "Suggested fix", action: finding.message };
+  return {
+    issue: finding.message.slice(0, separator),
+    action: finding.message.slice(separator + 2),
+  };
+}
 
 function displayDate(value: string) {
   return new Intl.DateTimeFormat("en", {
@@ -31,17 +31,156 @@ function displayDate(value: string) {
   }).format(new Date(value));
 }
 
-function groupedFindings(findings: Finding[]) {
-  const groups = new Map<string, Finding[]>();
-  for (const severity of severities) {
-    for (const finding of findings) {
-      if (finding.severity !== severity) continue;
-      const group = groups.get(finding.rule_id) ?? [];
-      group.push(finding);
-      groups.set(finding.rule_id, group);
-    }
-  }
-  return [...groups.entries()];
+function RecommendationCard({
+  finding,
+  sourceLabel,
+}: {
+  finding: Finding;
+  sourceLabel?: string;
+}) {
+  const { issue, action } = recommendationParts(finding);
+  const e = finding.evidence;
+  const details = [
+    ["What we observed", e.observation],
+    ["Why it matters", e.explanation],
+    ["Expected benefit", e.expected_benefit],
+    ["Implementation example", e.implementation_example],
+    ["How to verify", e.verification],
+  ] as const;
+  const urls =
+    typeof e.affected_urls === "string"
+      ? e.affected_urls.split("\n")
+      : [finding.url];
+  return (
+    <article className={styles.recommendationCard}>
+      <div className={styles.recommendationHeader}>
+        <h3>{issue}</h3>
+        <span
+          className={styles.recommendationSeverity}
+          data-severity={
+            finding.rule_id === "ai_opportunity" ? "info" : finding.severity
+          }
+        >
+          {e.impact
+            ? e.impact + " impact"
+            : finding.severity === "info"
+              ? "To review"
+              : `${finding.severity} severity`}
+        </span>
+      </div>
+      <p>{action}</p>
+      {e.effort && e.confidence ? (
+        <div className={styles.reviewTags}>
+          <span>{e.effort} effort</span>
+          <span>{e.confidence} confidence</span>
+        </div>
+      ) : null}
+      {e.observation ? (
+        <details className={styles.reviewDetails}>
+          <summary>Evidence and verification</summary>
+          <dl>
+            {details.map(([label, value]) =>
+              value ? (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ) : null,
+            )}
+          </dl>
+        </details>
+      ) : null}
+      <div className={styles.recommendationMeta}>
+        {sourceLabel ? <span>Based on: {sourceLabel}</span> : null}
+        {urls.map((url) =>
+          /^https?:\/\//i.test(url) ? (
+            <a key={url} href={url} target="_blank" rel="noreferrer">
+              {url} ↗
+            </a>
+          ) : (
+            <span key={url}>{url}</span>
+          ),
+        )}
+      </div>
+    </article>
+  );
+}
+
+function CheckCoverage({
+  checks,
+}: {
+  checks: NonNullable<AuditDetail["checks"]>;
+}) {
+  const [filter, setFilter] = useState("all");
+  const groups = [
+    ["review", "To review"],
+    ["sampled", "No issue found in sample"],
+    ["unavailable", "Could not verify"],
+  ];
+  const measured = checks.filter((check) => check.sampled > 0).length;
+  return (
+    <section className={styles.listSection} aria-labelledby="coverage-title">
+      <div className={styles.sectionHeading}>
+        <div>
+          <h2 id="coverage-title">Technical SEO essentials</h2>
+          <p>
+            {measured} of {checks.length} checks had evidence. Browser results
+            reflect a limited replay of the pages checked.
+          </p>
+        </div>
+      </div>
+      <div className={styles.filters} aria-label="Filter technical checks">
+        {[["all", "All checks"], ...groups].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+          >
+            {label} (
+            {key === "all"
+              ? checks.length
+              : checks.filter((c) => c.status === key).length}
+            )
+          </button>
+        ))}
+      </div>
+      <div className={styles.findingList}>
+        {groups.map(([key, label]) => {
+          const rows = checks.filter((c) => c.status === key);
+          if (filter !== "all" && filter !== key) return null;
+          if (!rows.length)
+            return filter === "all" ? null : (
+              <p key={key}>No checks in this group.</p>
+            );
+          return (
+            <details key={key} className={styles.findingGroup} open={true}>
+              <summary>
+                {label} ({rows.length})<CaretDown size={16} aria-hidden />
+              </summary>
+              {rows.map((c) => (
+                <article key={c.id} className={styles.checkRow}>
+                  <strong>{c.name}</strong>
+                  <p>
+                    {c.reason ||
+                      "Evidence from " +
+                        c.sampled +
+                        (c.sampled === 1 ? " page" : " pages")}
+                  </p>
+                  {c.observations.map((o, i) => (
+                    <div key={i}>
+                      <span>{o.url}</span>
+                      <p>{o.detail}</p>
+                    </div>
+                  ))}
+                </article>
+              ))}
+            </details>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 export function AuditReport({
@@ -71,7 +210,12 @@ export function AuditReport({
         }
         setDetail(result);
         setError("");
-        if (result.run.status === "queued" || result.run.status === "running") {
+        if (
+          result.run.status === "queued" ||
+          result.run.status === "running" ||
+          result.run.ai_status === "pending" ||
+          result.run.ai_status === "reviewing"
+        ) {
           timer = setTimeout(() => void load(), 3000);
         }
       } catch (cause) {
@@ -103,21 +247,20 @@ export function AuditReport({
     };
   }, [websiteId]);
 
-  const groups = useMemo(
-    () => groupedFindings(detail?.findings ?? []),
-    [detail],
-  );
-  const counts = useMemo(
-    () =>
-      Object.fromEntries(
-        severities.map((severity) => [
-          severity,
-          detail?.findings.filter((item) => item.severity === severity)
-            .length ?? 0,
-        ]),
-      ) as Record<(typeof severities)[number], number>,
-    [detail],
-  );
+  const checks =
+    detail?.checks?.filter((c) => /^ESS-0(?:0[1-9]|1[0-5])$/.test(c.id)) ?? [];
+  const recommendations =
+    detail?.findings.filter(
+      (f) =>
+        ["ai_recommendation", "ai_opportunity"].includes(f.rule_id) &&
+        checks.some(
+          (c) => c.id === f.evidence.check_id && c.status === "review",
+        ),
+    ) ?? [];
+  const legacy =
+    detail?.run.status === "completed" &&
+    !checks.length &&
+    detail.run.ai_status === "completed";
 
   return (
     <SiteShell user={user}>
@@ -155,110 +298,103 @@ export function AuditReport({
             <span className={styles.status} data-status={detail.run.status}>
               {detail.run.status}
             </span>
-            <strong>
-              {detail.run.pages_crawled} of {detail.run.max_pages} pages checked
-            </strong>
-            {detail.run.status === "queued" ||
-            detail.run.status === "running" ? (
-              <span>Results update as pages are checked.</span>
-            ) : null}
+            <strong>{coverageLabel(detail.run)}</strong>
+            <span>Audit limit {detail.run.max_pages} pages</span>
           </div>
+          {detail.run.coverage ? (
+            <div className={styles.coverage}>
+              <progress
+                aria-label="Known pages checked"
+                value={detail.run.coverage.checked}
+                max={detail.run.coverage.known || 1}
+              />
+              <p>
+                Known pages come from the starting URL, sitemaps and internal
+                links. The site may have more pages.
+                {detail.run.pages_crawled > detail.run.coverage.checked
+                  ? " Blocked or unreachable pages count as unchecked."
+                  : null}
+              </p>
+            </div>
+          ) : null}
           {detail.run.status === "failed" ? (
             <p className={styles.error}>
               {detail.run.failure_reason ?? "The audit could not be completed."}
             </p>
           ) : null}
-          <section aria-label="Finding summary" className={styles.summaryGrid}>
-            {severities.map((severity) => (
-              <div
-                className={styles.summaryItem}
-                key={severity}
-                data-severity={severity}
-              >
-                <strong>{counts[severity]}</strong>
-                <span>
-                  {severity === "info" ? "To review" : severity} findings
-                </span>
+          {legacy ? (
+            <p className={styles.muted}>
+              Run a new audit to see the 15 technical SEO essentials.
+            </p>
+          ) : (
+            <section
+              className={styles.listSection}
+              aria-labelledby="recommendations-heading"
+            >
+              <div className={styles.sectionHeading}>
+                <div>
+                  <h2 id="recommendations-heading">
+                    AI suggested improvements
+                  </h2>
+                  <p>
+                    Start with these steps based on the technical checks below.
+                  </p>
+                </div>
+                {recommendations.length > 0 ? (
+                  <span>
+                    {recommendations.length}{" "}
+                    {recommendations.length === 1
+                      ? "suggestion"
+                      : "suggestions"}
+                  </span>
+                ) : null}
               </div>
-            ))}
-          </section>
-          <section
-            className={styles.listSection}
-            aria-labelledby="findings-heading"
-          >
-            <div className={styles.sectionHeading}>
-              <div>
-                <h2 id="findings-heading">Findings</h2>
-                <p>Observed issues and signals from the pages checked.</p>
-              </div>
-              <span>{detail.findings.length} total</span>
-            </div>
-            {groups.length === 0 ? (
-              <div className={styles.emptyState}>
-                <p>
-                  {detail.run.status === "completed"
-                    ? "No findings on the pages checked."
-                    : "Findings will appear here as the audit runs."}
-                </p>
-              </div>
-            ) : null}
-            <div className={styles.findingList}>
-              {groups.map(([rule, findings]) => (
-                <details className={styles.findingGroup} key={rule}>
-                  <summary>
-                    <span
-                      className={styles.severityMark}
-                      data-severity={findings[0].severity}
+              {recommendations.length > 0 ? (
+                <div className={styles.recommendationList}>
+                  {recommendations.map((finding) => (
+                    <RecommendationCard
+                      finding={finding}
+                      key={finding.id}
+                      sourceLabel={
+                        checks.find((c) => c.id === finding.evidence.check_id)
+                          ?.name
+                      }
                     />
-                    <span className={styles.findingTitle}>
-                      {labels[rule] ?? rule.replaceAll("_", " ")}
-                      <small>
-                        {findings.length}{" "}
-                        {findings.length === 1 ? "page" : "pages"}
-                      </small>
-                    </span>
-                    <span className={styles.severityText}>
-                      {findings[0].severity}
-                    </span>
-                    <CaretDown size={18} aria-hidden />
-                  </summary>
-                  <div className={styles.findingItems}>
-                    {findings.map((finding) => (
-                      <article className={styles.findingItem} key={finding.id}>
-                        <p>{finding.message}</p>
-                        <a href={finding.url} target="_blank" rel="noreferrer">
-                          {finding.url} ↗
-                        </a>
-                        {Object.keys(finding.evidence).length ? (
-                          <dl className={styles.evidence}>
-                            {Object.entries(finding.evidence).map(
-                              ([key, value]) => (
-                                <div key={key}>
-                                  <dt>{key.replaceAll("_", " ")}</dt>
-                                  <dd>{value == null ? "—" : String(value)}</dd>
-                                </div>
-                              ),
-                            )}
-                          </dl>
-                        ) : null}
-                      </article>
-                    ))}
-                  </div>
-                </details>
-              ))}
-            </div>
-          </section>
-          <section
-            className={styles.listSection}
-            aria-labelledby="pages-heading"
-          >
-            <div className={styles.sectionHeading}>
-              <div>
-                <h2 id="pages-heading">Pages checked</h2>
-                <p>Source observations behind this audit.</p>
-              </div>
-              <span>{detail.pages.length}</span>
-            </div>
+                  ))}
+                </div>
+              ) : (
+                <div className={styles.emptyState} role="status">
+                  <p>
+                    {detail.run.status === "failed"
+                      ? "The audit could not finish, so suggested fixes are unavailable."
+                      : detail.run.ai_status === "pending" ||
+                          detail.run.ai_status === "reviewing"
+                        ? "Suggested fixes will appear when the AI review finishes."
+                        : detail.run.ai_status === "credits_required"
+                          ? "The AI provider needs credits or a higher spending limit to generate fixes. Add credits, then run another audit."
+                          : detail.run.ai_status === "failed"
+                            ? "Suggested fixes could not be generated. The checks below are still available."
+                            : detail.run.ai_status === "disabled"
+                              ? "Suggested fixes were not enabled for this audit. The checks below are still available."
+                              : "No improvements were suggested from the available evidence."}
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
+          {checks.length ? <CheckCoverage checks={checks} /> : null}
+          <details className={styles.listSection}>
+            <summary className={styles.sectionHeading}>
+              <h2>Pages checked</h2>
+              <span>
+                {detail.pages.filter((p) => p.status_code !== null).length}{" "}
+                checked
+                {detail.pages.some((p) => p.status_code === null)
+                  ? ` \u00b7 ${detail.pages.filter((p) => p.status_code === null).length} unchecked`
+                  : null}
+              </span>
+              <CaretDown size={18} aria-hidden />
+            </summary>
             <div className={styles.websiteList}>
               {detail.pages.map((page) => (
                 <details className={styles.pageRow} key={page.id}>
@@ -268,14 +404,6 @@ export function AuditReport({
                     <CaretDown size={17} aria-hidden />
                   </summary>
                   <dl className={styles.pageFacts}>
-                    <div>
-                      <dt>Title</dt>
-                      <dd>{page.title ?? "—"}</dd>
-                    </div>
-                    <div>
-                      <dt>Description</dt>
-                      <dd>{page.description ?? "—"}</dd>
-                    </div>
                     <div>
                       <dt>Canonical</dt>
                       <dd>{page.canonical ?? "—"}</dd>
@@ -294,7 +422,7 @@ export function AuditReport({
                 </details>
               ))}
             </div>
-          </section>
+          </details>
           {detail.run.status === "completed" ? (
             <p className={styles.auditNote}>
               This audit reports observations from public pages. It has not made

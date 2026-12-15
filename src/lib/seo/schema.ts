@@ -14,8 +14,26 @@ export const auditRunSchema = z.object({
   id: z.uuid(),
   website_id: z.uuid(),
   status: z.enum(["queued", "running", "completed", "failed"]),
+  ai_prompt_version: z.string().nullish(),
+  ai_status: z
+    .enum([
+      "pending",
+      "reviewing",
+      "completed",
+      "failed",
+      "credits_required",
+      "disabled",
+    ])
+    .default("disabled"),
   max_pages: z.number().int(),
   pages_crawled: z.number().int(),
+  coverage: z
+    .object({
+      known: z.number().int().nonnegative(),
+      checked: z.number().int().nonnegative(),
+      unchecked: z.number().int().nonnegative(),
+    })
+    .nullish(),
   started_at: z.string().nullable(),
   finished_at: z.string().nullable(),
   failure_reason: z.string().nullable(),
@@ -50,6 +68,21 @@ export const findingSchema = z.object({
 });
 
 export const auditDetailSchema = z.object({
+  checks: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        category: z.string(),
+        status: z.enum(["review", "sampled", "unavailable"]),
+        sampled: z.number().int(),
+        reason: z.string(),
+        observations: z.array(
+          z.object({ url: z.string(), detail: z.string() }),
+        ),
+      }),
+    )
+    .optional(),
   run: auditRunSchema,
   pages: z.array(auditedPageSchema),
   findings: z.array(findingSchema),

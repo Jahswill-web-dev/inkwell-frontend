@@ -28,6 +28,7 @@ export async function forwardSeo<T extends z.ZodType>(
     const response = await createAuthApiClient().request({
       method,
       url: path,
+      ...(path.endsWith("/search") ? { timeout: 50000 } : {}),
       data,
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -40,7 +41,9 @@ export async function forwardSeo<T extends z.ZodType>(
       if (
         parsed.success &&
         error.response.status >= 400 &&
-        error.response.status < 500
+        (error.response.status < 500 ||
+          (path.endsWith("/search") &&
+            parsed.data.error.code === "search_integration"))
       ) {
         return NextResponse.json(parsed.data, {
           status: error.response.status,

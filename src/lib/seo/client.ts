@@ -21,7 +21,7 @@ export class SeoRequestError extends Error {
   }
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   init: RequestInit,
   parse: (value: unknown) => T,

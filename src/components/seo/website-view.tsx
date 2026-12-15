@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import type { AuthIdentity } from "@/lib/auth/identity";
 import { listAudits, listWebsites, startAudit } from "@/lib/seo/client";
 import type { AuditRun, Website } from "@/lib/seo/schema";
+import { coverageLabel } from "./audit-coverage";
+import { SearchTools } from "./search-tools";
 import { SiteShell } from "./site-shell";
 import styles from "./seo.module.css";
 
@@ -128,6 +130,7 @@ export function WebsiteView({
               </button>
             )}
           </section>
+          <SearchTools key={websiteId} websiteId={websiteId} />
           <section
             className={styles.listSection}
             aria-labelledby="history-heading"
@@ -150,9 +153,7 @@ export function WebsiteView({
                   >
                     <span className={styles.websiteText}>
                       <strong>{dateLabel(run.created_at)}</strong>
-                      <small>
-                        {run.pages_crawled} of {run.max_pages} pages checked
-                      </small>
+                      <small>{coverageLabel(run)}</small>
                     </span>
                     <span className={styles.status} data-status={run.status}>
                       {run.status}

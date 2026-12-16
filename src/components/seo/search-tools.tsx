@@ -4,7 +4,13 @@ import { searchTool, type SearchData } from "@/lib/seo/search";
 import styles from "./seo.module.css";
 import ui from "./search-tools.module.css";
 
-export function SearchTools({ websiteId: id }: { websiteId: string }) {
+export function SearchTools({
+  websiteId: id,
+  onDisconnect,
+}: {
+  websiteId: string;
+  onDisconnect?: () => void;
+}) {
   const [status, setStatus] = useState<SearchData<"status">>();
   const [performance, setPerformance] = useState<SearchData<"performance">>();
   const [research, setResearch] = useState<SearchData<"research">>();
@@ -103,6 +109,7 @@ export function SearchTools({ websiteId: id }: { websiteId: string }) {
                   onClick={() =>
                     run(async () => {
                       await searchTool(id, "disconnect");
+                      onDisconnect?.();
                       setPerformance(undefined);
                       setStatus(await searchTool(id, "status"));
                     })

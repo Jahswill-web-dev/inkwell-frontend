@@ -8,6 +8,7 @@ import type { AuthIdentity } from "@/lib/auth/identity";
 import { listAudits, listWebsites, startAudit } from "@/lib/seo/client";
 import type { AuditRun, Website } from "@/lib/seo/schema";
 import { coverageLabel } from "./audit-coverage";
+import { GrowthAgent } from "./growth/agent";
 import { SearchTools } from "./search-tools";
 import { SiteShell } from "./site-shell";
 import styles from "./seo.module.css";
@@ -30,6 +31,7 @@ export function WebsiteView({
   const [website, setWebsite] = useState<Website | null>(null);
   const [audits, setAudits] = useState<AuditRun[] | null>(null);
   const [error, setError] = useState("");
+  const [connectionVersion, setConnectionVersion] = useState(0);
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
@@ -130,7 +132,15 @@ export function WebsiteView({
               </button>
             )}
           </section>
-          <SearchTools key={websiteId} websiteId={websiteId} />
+          <GrowthAgent
+            key={websiteId + connectionVersion}
+            websiteId={websiteId}
+          />
+          <SearchTools
+            key={websiteId}
+            websiteId={websiteId}
+            onDisconnect={() => setConnectionVersion((n) => n + 1)}
+          />
           <section
             className={styles.listSection}
             aria-labelledby="history-heading"
